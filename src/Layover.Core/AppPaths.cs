@@ -1,0 +1,23 @@
+namespace Layover.Core;
+
+/// <summary>
+/// Locations of everything the app writes. All app data lives under %LOCALAPPDATA%\Layover;
+/// the app never writes into media folders.
+/// </summary>
+public static class AppPaths
+{
+    public static string Root { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Layover");
+
+    public static string Database => Path.Combine(Root, "library.db");
+    public static string Images   => Path.Combine(Root, "images");
+    public static string Logs     => Path.Combine(Root, "logs");
+    public static string Settings => Path.Combine(Root, "settings.json");
+
+    public static void EnsureCreated()
+    {
+        Directory.CreateDirectory(Root);
+        Directory.CreateDirectory(Images);
+        Directory.CreateDirectory(Logs);
+    }
+}
