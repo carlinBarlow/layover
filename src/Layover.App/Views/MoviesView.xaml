@@ -1,0 +1,20 @@
+<UserControl x:Class="Layover.App.Views.MoviesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Layover.App.Controls">
+    <Grid Margin="40,32">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Text="Movies" Style="{StaticResource PageTitle}"/>
+
+        <controls:EmptyState Grid.Row="1"
+                             Glyph="&#xE8B2;"
+                             Title="No movies yet"
+                             Message="Add a Movies folder in Settings and Layover will list everything inside it."
+                             ActionText="Open Settings"
+                             ActionCommand="{Binding DataContext.GoSettingsCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+    </Grid>
+</UserControl>

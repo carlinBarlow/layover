@@ -1,0 +1,70 @@
+<Window x:Class="Layover.App.Views.ShellWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Layover.App.Controls"
+        xmlns:vm="clr-namespace:Layover.App.ViewModels"
+        Title="Layover"
+        Width="1400" Height="860" MinWidth="960" MinHeight="600"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource BgBrush}"
+        Foreground="{StaticResource TextPrimaryBrush}"
+        FontFamily="{StaticResource AppFont}"
+        UseLayoutRounding="True">
+
+    <!-- Alt+Left here; Backspace and the mouse back button are handled in code-behind -->
+    <Window.InputBindings>
+        <KeyBinding Key="Left" Modifiers="Alt" Command="{Binding GoBackCommand}"/>
+    </Window.InputBindings>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="72"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Navigation rail -->
+        <Border Background="{StaticResource SurfaceBrush}">
+            <DockPanel>
+                <!-- Brand mark -->
+                <Border DockPanel.Dock="Top" Width="40" Height="40" Margin="0,16,0,16" CornerRadius="10"
+                        Background="{StaticResource AccentBrush}" ToolTip="Layover">
+                    <TextBlock Text="&#xE768;" Style="{StaticResource IconText}" FontSize="18"
+                               Foreground="{StaticResource TextOnAccentBrush}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" Margin="2,0,0,0"/>
+                </Border>
+
+                <controls:NavRailButton DockPanel.Dock="Bottom" Margin="0,0,0,12"
+                                        Glyph="&#xE713;" Content="Settings"
+                                        Command="{Binding GoSettingsCommand}"
+                                        IsActive="{Binding ActiveSection, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static vm:ShellSection.Settings}}"/>
+
+                <StackPanel>
+                    <controls:NavRailButton Glyph="&#xE80F;" Content="Home"
+                                            Command="{Binding GoHomeCommand}"
+                                            IsActive="{Binding ActiveSection, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static vm:ShellSection.Home}}"/>
+                    <controls:NavRailButton Glyph="&#xE8B2;" Content="Movies"
+                                            Command="{Binding GoMoviesCommand}"
+                                            IsActive="{Binding ActiveSection, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static vm:ShellSection.Movies}}"/>
+                    <controls:NavRailButton Glyph="&#xE7F4;" Content="TV Shows"
+                                            Command="{Binding GoTvShowsCommand}"
+                                            IsActive="{Binding ActiveSection, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static vm:ShellSection.TvShows}}"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Page host: a DataTemplate in Views/ViewTemplates.xaml picks the view for each page view model.
+             NotifyOnTargetUpdated drives the fade in on every page change. -->
+        <ContentControl Grid.Column="1" Focusable="False"
+                        Content="{Binding CurrentPage, NotifyOnTargetUpdated=True}">
+            <ContentControl.Triggers>
+                <EventTrigger RoutedEvent="Binding.TargetUpdated">
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.15"/>
+                        </Storyboard>
+                    </BeginStoryboard>
+                </EventTrigger>
+            </ContentControl.Triggers>
+        </ContentControl>
+    </Grid>
+</Window>
