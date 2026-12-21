@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Layover.App/Layover.App.csproj" />
+    <Project Path="src/Layover.Core/Layover.Core.csproj" />
+    <Project Path="src/Layover.Infrastructure/Layover.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Layover.Core.Tests/Layover.Core.Tests.csproj" />
+  </Folder>
+</Solution>
