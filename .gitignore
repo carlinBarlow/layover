@@ -1,0 +1,82 @@
+# Secrets 
+.env
+.env.*
+!.env.example
+settings.json
+appsettings.Development.json
+*.pfx
+*.snk
+
+# Local app data / test output
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+logs/
+*.log
+
+# Media files
+*.mkv
+*.mp4
+*.m4v
+*.avi
+*.mov
+*.wmv
+*.webm
+*.ts
+*.m2ts
+*.srt
+*.ass
+*.ssa
+*.vtt
+TestMedia/
+
+# .NET build output
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Aa][Rr][Mm]64/
+publish/
+dist/
+artifacts/
+*.nupkg
+*.snupkg
+project.lock.json
+project.fragment.lock.json
+packages/
+!packages/build/
+
+# Test results
+[Tt]est[Rr]esult*/
+*.trx
+coverage*/
+*.coverage
+*.coveragexml
+
+# Visual Studio / Rider / VS Code
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.rsuser
+.idea/
+*.DotSettings.user
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+
+# OS junk
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+
+# Docs and Writeups
+docs/
