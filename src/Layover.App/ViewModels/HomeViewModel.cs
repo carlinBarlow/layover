@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Layover.App.Messages;
 using Layover.App.Navigation;
+using Layover.App.Playback;
 using Layover.App.ViewModels.Items;
 using Layover.Core.Services;
 
@@ -13,11 +14,13 @@ public partial class HomeViewModel : ObservableObject, INavigationAware
 {
     private readonly ILibraryReader _reader;
     private readonly INavigationService _navigation;
+    private readonly IPlaybackLauncher _player;
 
-    public HomeViewModel(ILibraryReader reader, INavigationService navigation)
+    public HomeViewModel(ILibraryReader reader, INavigationService navigation, IPlaybackLauncher player)
     {
         _reader = reader;
         _navigation = navigation;
+        _player = player;
         WeakReferenceMessenger.Default.Register<HomeViewModel, LibraryChangedMessage>(this, static (vm, msg) => { _ = vm.LoadAsync(); });
     }
 
@@ -63,14 +66,25 @@ public partial class HomeViewModel : ObservableObject, INavigationAware
         ShowRows = anything;
     }
 
-    /// <summary>Movies open their page; episodes open their show (playing them directly comes with the player).</summary>
+    /// <summary>
+    /// Posters open their page. Wide cards (Continue Watching, new episodes) play straight away, resuming where
+    /// they were left; their right click menu leads to the page instead.
+    /// </summary>
     [RelayCommand]
     private Task Open(object? item) => item switch
     {
         PosterItemViewModel { Kind: LibraryItemKind.Movie } p => _navigation.NavigateToAsync<MovieDetailViewModel>(p.Id),
         PosterItemViewModel { Kind: LibraryItemKind.Series } p => _navigation.NavigateToAsync<SeriesDetailViewModel>(p.Id),
-        WideItemViewModel { Info.Kind: LibraryItemKind.Movie } w => _navigation.NavigateToAsync<MovieDetailViewModel>(w.Info.Id),
-        WideItemViewModel { Info.SeriesId: { } seriesId } => _navigation.NavigateToAsync<SeriesDetailViewModel>(seriesId),
+        WideItemViewModel w => _player.PlayAsync(w.MediaKind, w.Info.Id),
+        _ => Task.CompletedTask,
+    };
+
+    /// <summary>"Go to movie" / "Go to show" from a wide card's menu.</summary>
+    [RelayCommand]
+    private Task ShowDetails(WideItemViewModel? item) => item switch
+    {
+        { Info.Kind: LibraryItemKind.Movie } w => _navigation.NavigateToAsync<MovieDetailViewModel>(w.Info.Id),
+        { Info.SeriesId: { } seriesId } => _navigation.NavigateToAsync<SeriesDetailViewModel>(seriesId),
         _ => Task.CompletedTask,
     };
 }

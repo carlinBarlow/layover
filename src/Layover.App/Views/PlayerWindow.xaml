@@ -1,0 +1,193 @@
+<Window x:Class="Layover.App.Views.PlayerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
+        Title="{Binding WindowTitle}" Background="Black"
+        Width="1280" Height="720" MinWidth="640" MinHeight="360"
+        WindowStartupLocation="CenterOwner">
+
+    <!-- The video is a native window that WPF can't draw over. LibVLCSharp hosts whatever goes inside VideoView
+         in a transparent window that follows the video, so every control lives in here. -->
+    <vlc:VideoView x:Name="Video" Background="Black">
+        <!-- Almost transparent rather than Transparent: fully clear pixels of a layered window let the mouse through -->
+        <Grid x:Name="Overlay" Background="#01000000" TextElement.FontFamily="{StaticResource AppFont}"
+              MouseMove="Overlay_MouseMove" MouseLeftButtonDown="Overlay_MouseLeftButtonDown" MouseWheel="Overlay_MouseWheel">
+
+            <!-- Big play symbol while paused -->
+            <Border Width="96" Height="96" CornerRadius="48" Background="#80000000" IsHitTestVisible="False"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Visibility="{Binding IsPaused, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="&#xE768;" Style="{StaticResource IconText}" FontSize="40" Foreground="White"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" Margin="6,0,0,0"/>
+            </Border>
+
+            <!-- ===== Top bar: back, title, end time ===== -->
+            <Grid x:Name="TopBar" VerticalAlignment="Top" Height="120" Background="{StaticResource PlayerTopShade}">
+                <Grid Margin="20,20,32,0" VerticalAlignment="Top">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Button Style="{StaticResource PlayerButton}" Content="&#xE72B;" Click="Close_Click"
+                            ToolTip="Back (Esc)" AutomationProperties.Name="Close player"/>
+                    <StackPanel Grid.Column="1" Margin="12,0,24,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Title}" FontSize="20" FontWeight="SemiBold" Foreground="White"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Subtitle}" FontSize="14" Foreground="#D9FFFFFF" Margin="0,2,0,0"
+                                   TextTrimming="CharacterEllipsis"
+                                   Visibility="{Binding Subtitle, Converter={StaticResource NotEmptyToVisibility}}"/>
+                    </StackPanel>
+                    <TextBlock Grid.Column="2" Text="{Binding EndsAtText}" FontSize="14" Foreground="#D9FFFFFF"
+                               VerticalAlignment="Center"/>
+                </Grid>
+            </Grid>
+
+            <!-- ===== Bottom bar: seek bar, then transport, volume, tracks and full screen ===== -->
+            <Grid x:Name="BottomBar" VerticalAlignment="Bottom" Background="{StaticResource PlayerBottomShade}">
+                <StackPanel Margin="28,56,28,18">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding TimeText}" Style="{StaticResource PlayerTimeText}"/>
+                        <Grid Grid.Column="1" Margin="12,0">
+                            <Slider x:Name="Seek" Style="{StaticResource PlayerSlider}" Minimum="0" Maximum="0"
+                                    AutomationProperties.Name="Seek"
+                                    ValueChanged="Seek_ValueChanged"
+                                    Thumb.DragStarted="Seek_DragStarted" Thumb.DragCompleted="Seek_DragCompleted"
+                                    MouseMove="Seek_MouseMove" MouseLeave="Seek_MouseLeave"/>
+                            <!-- Time under the mouse, shown above the bar while hovering -->
+                            <Canvas IsHitTestVisible="False">
+                                <Border x:Name="SeekPreview" Canvas.Bottom="26" Background="#E6171A21" CornerRadius="4"
+                                        Padding="8,4" Visibility="Collapsed">
+                                    <TextBlock x:Name="SeekPreviewText" FontSize="13" Foreground="White"/>
+                                </Border>
+                            </Canvas>
+                        </Grid>
+                        <TextBlock Grid.Column="2" Text="{Binding LengthText}" Style="{StaticResource PlayerTimeText}" TextAlignment="Right"/>
+                    </Grid>
+
+                    <Grid Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource PlayerButton}" Content="{Binding PlayPauseGlyph}" FontSize="24"
+                                    Command="{Binding TogglePlayCommand}" ToolTip="Play or pause (Space)"
+                                    AutomationProperties.Name="Play or pause"/>
+                            <Button Style="{StaticResource PlayerButton}" Content="&#xEB9E;" Margin="4,0,0,0"
+                                    Command="{Binding SkipCommand}" CommandParameter="-10" ToolTip="Back 10 seconds (Left)"
+                                    AutomationProperties.Name="Back 10 seconds"/>
+                            <Button Style="{StaticResource PlayerButton}" Content="&#xEB9D;"
+                                    Command="{Binding SkipCommand}" CommandParameter="10" ToolTip="Forward 10 seconds (Right)"
+                                    AutomationProperties.Name="Forward 10 seconds"/>
+                            <Button Style="{StaticResource PlayerButton}" Content="{Binding VolumeGlyph}" Margin="16,0,0,0"
+                                    Command="{Binding ToggleMuteCommand}" ToolTip="Mute (M)" AutomationProperties.Name="Mute"/>
+                            <Slider Style="{StaticResource PlayerSlider}" Width="110" Minimum="0" Maximum="100" VerticalAlignment="Center"
+                                    Value="{Binding Volume}" AutomationProperties.Name="Volume"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal">
+                            <Button Style="{StaticResource PlayerButton}" Content="&#xE7F0;" Click="SubtitlesButton_Click"
+                                    ToolTip="Subtitles (S)" AutomationProperties.Name="Subtitles"/>
+                            <Button Style="{StaticResource PlayerButton}" Content="&#xE8D6;" Margin="4,0,0,0" Click="AudioButton_Click"
+                                    ToolTip="Audio (A)" AutomationProperties.Name="Audio"/>
+                            <Button Style="{StaticResource PlayerButton}" Content="{Binding FullscreenGlyph}" Margin="4,0,0,0"
+                                    Click="Fullscreen_Click" ToolTip="Full screen (F)" AutomationProperties.Name="Full screen"/>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Grid>
+
+            <!-- ===== Subtitle menu ===== -->
+            <Border x:Name="SubtitleMenu" Style="{StaticResource PlayerMenu}" Visibility="Collapsed"
+                    HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,80,96">
+                <StackPanel>
+                    <TextBlock Text="SUBTITLES" Style="{StaticResource PlayerMenuHeader}"/>
+                    <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto" Focusable="False">
+                        <ItemsControl x:Name="SubtitleList" ItemsSource="{Binding SubtitleTracks}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource PlayerMenuItem}" ContentTemplate="{StaticResource TrackOptionContent}"
+                                            Content="{Binding}" AutomationProperties.Name="{Binding Name}"
+                                            Command="{Binding DataContext.SelectSubtitleCommand, ElementName=SubtitleList}"
+                                            CommandParameter="{Binding}"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                    <Border Height="1" Background="{StaticResource BorderBrush}" Margin="8,6"/>
+                    <Grid Margin="10,2,4,2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="72"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Delay" VerticalAlignment="Center" Margin="28,0,0,0"/>
+                        <Button Grid.Column="1" Style="{StaticResource PlayerButton}" Width="36" Height="36" FontSize="12"
+                                Content="&#xE738;" Command="{Binding ChangeSubtitleDelayCommand}" CommandParameter="-100"
+                                ToolTip="Show subtitles earlier (G)" AutomationProperties.Name="Subtitles earlier"/>
+                        <TextBlock Grid.Column="2" Text="{Binding SubtitleDelayText}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Button Grid.Column="3" Style="{StaticResource PlayerButton}" Width="36" Height="36" FontSize="12"
+                                Content="&#xE710;" Command="{Binding ChangeSubtitleDelayCommand}" CommandParameter="100"
+                                ToolTip="Show subtitles later (H)" AutomationProperties.Name="Subtitles later"/>
+                    </Grid>
+                    <Button Style="{StaticResource PlayerMenuItem}" Click="LoadSubtitle_Click" AutomationProperties.Name="Load subtitles from file">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="28"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="&#xE8E5;" Style="{StaticResource IconText}" FontSize="14" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="Load from file…" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+                </StackPanel>
+            </Border>
+
+            <!-- ===== Audio menu ===== -->
+            <Border x:Name="AudioMenu" Style="{StaticResource PlayerMenu}" Visibility="Collapsed"
+                    HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,28,96">
+                <StackPanel>
+                    <TextBlock Text="AUDIO" Style="{StaticResource PlayerMenuHeader}"/>
+                    <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto" Focusable="False">
+                        <ItemsControl x:Name="AudioList" ItemsSource="{Binding AudioTracks}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource PlayerMenuItem}" ContentTemplate="{StaticResource TrackOptionContent}"
+                                            Content="{Binding}" AutomationProperties.Name="{Binding Name}"
+                                            Command="{Binding DataContext.SelectAudioCommand, ElementName=AudioList}"
+                                            CommandParameter="{Binding}"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                    <TextBlock Text="No audio tracks" Foreground="{StaticResource TextMutedBrush}" Margin="38,4,12,8"
+                               Visibility="{Binding HasNoAudioTracks, Converter={StaticResource BoolToVisibility}}"/>
+                </StackPanel>
+            </Border>
+
+            <!-- ===== The file can't be played ===== -->
+            <Border Style="{StaticResource PlayerMenu}" Padding="32,28" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Visibility="{Binding ErrorMessage, Converter={StaticResource NotEmptyToVisibility}}">
+                <StackPanel MaxWidth="420">
+                    <TextBlock Text="&#xE7BA;" Style="{StaticResource IconText}" FontSize="32" Foreground="{StaticResource DangerBrush}"
+                               HorizontalAlignment="Center"/>
+                    <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap" TextAlignment="Center" FontSize="15" Margin="0,14,0,0"/>
+                    <Button Style="{StaticResource PrimaryButton}" Content="Close" HorizontalAlignment="Center" Margin="0,20,0,0"
+                            Click="Close_Click"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Short feedback: "Subtitles: English", "Volume 60%" -->
+            <Border x:Name="Toast" Style="{StaticResource PlayerToast}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,110,0,0">
+                <TextBlock x:Name="ToastText"/>
+            </Border>
+        </Grid>
+    </vlc:VideoView>
+</Window>

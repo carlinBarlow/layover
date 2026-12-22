@@ -5,6 +5,7 @@ using Layover.App.Views;
 using Layover.Core;
 using Layover.Infrastructure;
 using Layover.Infrastructure.Data;
+using LibVLCSharp.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -48,6 +49,14 @@ public partial class App : Application
 
             await LayoverDatabase.InitializeAsync(_host.Services.GetRequiredService<IDbContextFactory<LayoverDbContext>>());
             await _host.Services.GetRequiredService<ShellViewModel>().StartAsync();
+
+            // Load the player's plugins now, so the first Play doesn't wait for them
+            var libVlc = _host.Services.GetRequiredService<Lazy<LibVLC>>();
+            _ = Task.Run(() =>
+            {
+                try { _ = libVlc.Value; }
+                catch (Exception ex) { Log.Error(ex, "LibVLC failed to load"); }
+            });
 
             Log.Information("Layover started");
         }

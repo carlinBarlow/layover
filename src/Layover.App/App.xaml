@@ -12,6 +12,7 @@
                 <ResourceDictionary Source="Themes/Converters.xaml"/>
                 <ResourceDictionary Source="Themes/Controls.xaml"/>
                 <ResourceDictionary Source="Themes/Cards.xaml"/>
+                <ResourceDictionary Source="Themes/Player.xaml"/>
                 <ResourceDictionary Source="Views/ViewTemplates.xaml"/>
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>

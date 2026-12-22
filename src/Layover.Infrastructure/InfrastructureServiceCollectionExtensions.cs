@@ -3,6 +3,7 @@ using Layover.Core.Services;
 using Layover.Infrastructure.Data;
 using Layover.Infrastructure.Library;
 using Layover.Infrastructure.Metadata;
+using Layover.Infrastructure.Playback;
 using Layover.Infrastructure.Scanning;
 using Layover.Infrastructure.Settings;
 using Microsoft.EntityFrameworkCore;
@@ -36,7 +37,9 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<ITmdbApi, TmdbApi>();
         services.AddSingleton<IMetadataService, TmdbMetadataService>();
 
-        // Registered in a later phase: IPlaybackStateService (10)
+        // Watch progress, and movie tech info (the app registers the IMediaProbe it needs)
+        services.AddSingleton<IPlaybackStateService, PlaybackStateService>();
+        services.AddSingleton<IMediaInfoService, MediaInfoService>();
         return services;
     }
 }

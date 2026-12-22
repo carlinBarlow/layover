@@ -1,0 +1,452 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.IO;   // WPF projects leave System.IO out of implicit usings
+using System.Windows;
+using System.Windows.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Layover.App.Interop;
+using Layover.Core;
+using Layover.Core.Parsing;
+using Layover.Core.Services;
+using LibVLCSharp.Shared;
+using Microsoft.Extensions.Logging;
+using MediaPlayer = LibVLCSharp.Shared.MediaPlayer;
+
+namespace Layover.App.ViewModels;
+
+/// <summary>An entry in the subtitle or audio menu. Id -1 is "Off".</summary>
+public sealed record TrackOption(int Id, string Name, bool IsCurrent);
+
+/// <summary>
+/// One playback session: owns the LibVLC MediaPlayer, saves progress, and exposes time, volume and tracks to
+/// the player window. Window concerns (full screen, auto hiding controls, keyboard) stay in PlayerWindow.
+/// </summary>
+public sealed partial class PlayerViewModel : ObservableObject, IDisposable
+{
+    private readonly LibVLC _libVlc;
+    private readonly IPlaybackStateService _state;
+    private readonly ISettingsService _settings;
+    private readonly ILogger<PlayerViewModel> _log;
+    private readonly Dispatcher _ui = Application.Current.Dispatcher;
+    private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+
+    private PlayableInfo? _item;
+    private long _startMs;
+    private IReadOnlyList<SubtitleFileInfo> _sidecars = [];
+    private string? _loadedSubtitlePath;
+    private int _loadedSubtitleCount;
+    private bool _userChoseSubtitle;
+    private bool _hasPlayed, _ended, _stopped, _tracksRefreshQueued;
+    private DateTime _startedUtc;
+
+    public PlayerViewModel(Lazy<LibVLC> libVlc, IPlaybackStateService state, ISettingsService settings, ILogger<PlayerViewModel> log)
+    {
+        _libVlc = libVlc.Value;
+        _state = state;
+        _settings = settings;
+        _log = log;
+        _volume = Math.Clamp(settings.Current.Volume, 0, 100);
+
+        MediaPlayer = new MediaPlayer(_libVlc)
+        {
+            EnableHardwareDecoding = settings.Current.HardwareDecoding,
+            // The overlay handles mouse and keyboard; VLC's own handlers would fight it
+            EnableMouseInput = false,
+            EnableKeyInput = false,
+        };
+
+        // LibVLC raises events on its own threads. Never call back into the player from inside a handler
+        // (it can deadlock), and never touch bound properties off the UI thread. So: hop to the UI thread first.
+        MediaPlayer.TimeChanged += (_, e) => Ui(() => TimeMs = e.Time);
+        MediaPlayer.LengthChanged += (_, e) => Ui(() => LengthMs = e.Length);
+        MediaPlayer.Playing += (_, _) => Ui(OnPlaying);
+        MediaPlayer.Paused += (_, _) => Ui(OnPaused);
+        MediaPlayer.EndReached += (_, _) => Ui(() => _ = OnEndReachedAsync());
+        MediaPlayer.EncounteredError += (_, _) => Ui(OnError);
+        MediaPlayer.ESAdded += (_, _) => Ui(QueueTrackRefresh);
+        MediaPlayer.ESDeleted += (_, _) => Ui(QueueTrackRefresh);
+        MediaPlayer.ESSelected += (_, _) => Ui(QueueTrackRefresh);
+
+        _saveTimer.Tick += async (_, _) => await SaveProgressAsync();
+    }
+
+    public MediaPlayer MediaPlayer { get; }
+
+    /// <summary>Asks the window to show a short message ("Subtitles: English", "Volume 60%").</summary>
+    public event Action<string>? ToastRequested;
+
+    /// <summary>Asks the window to close (the file finished).</summary>
+    public event Action? CloseRequested;
+
+    // ------------------------------------------------------------------ state shown in the window
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(WindowTitle))]
+    private string _title = "";
+
+    /// <summary>"S01E02 · Pilot" for an episode.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(WindowTitle))]
+    private string? _subtitle;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TimeText), nameof(EndsAtText))]
+    private long _timeMs;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LengthText), nameof(EndsAtText))]
+    private long _lengthMs;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PlayPauseGlyph))]
+    private bool _isPlaying;
+
+    /// <summary>Paused by the user (not merely loading), for the big play symbol in the middle.</summary>
+    [ObservableProperty]
+    private bool _isPaused;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VolumeGlyph))]
+    private double _volume;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VolumeGlyph))]
+    private bool _isMuted;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SubtitleDelayText))]
+    private long _subtitleDelayMs;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FullscreenGlyph))]
+    private bool _isFullscreen;
+
+    [ObservableProperty]
+    private string? _errorMessage;
+
+    public ObservableCollection<TrackOption> AudioTracks { get; } = [];
+    public ObservableCollection<TrackOption> SubtitleTracks { get; } = [];
+    public bool HasNoAudioTracks => AudioTracks.Count == 0;
+
+    public string WindowTitle => Subtitle is null ? Title : $"{Title} · {Subtitle}";
+    public string TimeText => DisplayText.Clock(TimeMs);
+    public string LengthText => DisplayText.Clock(LengthMs);
+
+    /// <summary>"Ends at 9:41 PM": handy for judging whether a film fits before landing.</summary>
+    public string? EndsAtText => LengthMs > 0
+        ? "Ends at " + DateTime.Now.AddMilliseconds(Math.Max(0, LengthMs - TimeMs)).ToString("t", CultureInfo.CurrentCulture)
+        : null;
+
+    public string SubtitleDelayText => FormatDelay(SubtitleDelayMs);
+
+    /// <summary>The folder of the playing file, where "Load from file" starts.</summary>
+    public string? MediaFolder => _item is null ? null : Path.GetDirectoryName(_item.FilePath);
+
+    public string PlayPauseGlyph => IsPlaying ? "\uE769" : "\uE768";
+    public string VolumeGlyph => IsMuted || Volume <= 0 ? "\uE74F" : "\uE767";
+    public string FullscreenGlyph => IsFullscreen ? "\uE73F" : "\uE740";
+
+    // ------------------------------------------------------------------ lifetime
+
+    /// <param name="startMs">Where to begin; 0 for the start.</param>
+    /// <param name="sidecars">Subtitle files next to the video, found by <see cref="SubtitleFinder"/>.</param>
+    public void Load(PlayableInfo item, long startMs, IReadOnlyList<SubtitleFileInfo> sidecars)
+    {
+        _item = item;
+        _startMs = startMs;
+        _sidecars = sidecars;
+        Title = item.Title;
+        Subtitle = item.Subtitle;
+    }
+
+    /// <summary>Starts playback. Call once the VideoView has its MediaPlayer.</summary>
+    public void Start()
+    {
+        if (_item is null) return;
+        using var media = new Media(_libVlc, _item.FilePath, FromType.FromPath);
+        if (_startMs > 0)
+            media.AddOption(":start-time=" + (_startMs / 1000.0).ToString("0.###", CultureInfo.InvariantCulture));
+
+        // LibVLC was created with --no-sub-autodetect-file, so these are the only external subtitles,
+        // matched by our own rules (the same ones the library scan uses)
+        foreach (var sub in _sidecars)
+            media.AddSlave(MediaSlaveType.Subtitle, 0, new Uri(sub.Path).AbsoluteUri);
+
+        _startedUtc = DateTime.UtcNow;
+        MediaPlayer.Play(media);   // the player keeps its own reference to the media
+        _saveTimer.Start();
+        _log.LogInformation("Playing {Kind} {Id} from {Start}", _item.Kind, _item.Id, DisplayText.Clock(_startMs));
+    }
+
+    /// <summary>Saves progress and track choices, then stops. Safe to call more than once.</summary>
+    public async Task StopAndSaveAsync()
+    {
+        if (_stopped) return;
+        _stopped = true;
+        _saveTimer.Stop();
+        SleepBlocker.AllowSleep();
+
+        await SaveProgressAsync();
+        if (_item is not null && _hasPlayed && !_ended)
+        {
+            try
+            {
+                await _state.SaveTrackPrefsAsync(_item.Kind, _item.Id, MediaPlayer.AudioTrack,
+                                                 _userChoseSubtitle ? MediaPlayer.Spu : null, _loadedSubtitlePath, SubtitleDelayMs);
+            }
+            catch (Exception ex) { _log.LogWarning(ex, "Saving track choices failed"); }
+        }
+
+        _settings.Current.Volume = Volume;
+        try { await _settings.SaveAsync(); }
+        catch (Exception ex) { _log.LogWarning(ex, "Saving the volume failed"); }
+
+        // Stop() waits for VLC's threads, and the video thread may need the UI thread meanwhile: never block it
+        await Task.Run(MediaPlayer.Stop);
+    }
+
+    public void Dispose()
+    {
+        _saveTimer.Stop();
+        MediaPlayer.Dispose();
+    }
+
+    private void Ui(Action action) => _ui.BeginInvoke(action);
+
+    // ------------------------------------------------------------------ player events (on the UI thread)
+
+    private void OnPlaying()
+    {
+        IsPlaying = true;
+        IsPaused = false;
+        SleepBlocker.KeepAwake();
+        if (_hasPlayed) return;
+
+        _hasPlayed = true;
+        _log.LogDebug("Playback started {Ms} ms after Play", (long)(DateTime.UtcNow - _startedUtc).TotalMilliseconds);
+        // A volume set before playback starts doesn't always stick, so apply it now
+        MediaPlayer.Volume = (int)Volume;
+        MediaPlayer.Mute = IsMuted;
+        QueueTrackRefresh();
+    }
+
+    private void OnPaused()
+    {
+        IsPlaying = false;
+        IsPaused = true;
+        SleepBlocker.AllowSleep();
+        _ = SaveProgressAsync();
+    }
+
+    private async Task OnEndReachedAsync()
+    {
+        _ended = true;
+        IsPlaying = false;
+        _saveTimer.Stop();
+        if (_item is not null)
+        {
+            try { await _state.SetWatchedAsync(_item.Kind, _item.Id, true); }
+            catch (Exception ex) { _log.LogWarning(ex, "Marking {Kind} {Id} watched failed", _item.Kind, _item.Id); }
+        }
+        CloseRequested?.Invoke();
+    }
+
+    private void OnError()
+    {
+        IsPlaying = false;
+        IsPaused = false;
+        _saveTimer.Stop();
+        ErrorMessage = "This file couldn't be played. It may be damaged, or in a format Layover can't read.";
+        _log.LogWarning("LibVLC could not play {Path}", _item?.FilePath);
+    }
+
+    private async Task SaveProgressAsync()
+    {
+        // Before the first Playing event the player reports 0, which would wipe a resume point
+        if (_item is null || !_hasPlayed || _ended || LengthMs <= 0) return;
+        var position = MediaPlayer.Time;
+        if (position < 0) return;
+        try { await _state.SaveProgressAsync(_item.Kind, _item.Id, position, LengthMs); }
+        catch (Exception ex) { _log.LogWarning(ex, "Saving progress failed"); }
+    }
+
+    // ------------------------------------------------------------------ transport
+
+    [RelayCommand]
+    private void TogglePlay()
+    {
+        if (_ended || ErrorMessage is not null) return;
+        MediaPlayer.Pause();   // toggles
+    }
+
+    /// <param name="seconds">Negative to go back.</param>
+    [RelayCommand]
+    private void Skip(string seconds)
+    {
+        if (!int.TryParse(seconds, CultureInfo.InvariantCulture, out var s)) return;
+        SkipBy(s);
+    }
+
+    public void SkipBy(int seconds)
+    {
+        if (LengthMs <= 0) return;
+        SeekTo(TimeMs + seconds * 1000L);
+        ToastRequested?.Invoke(seconds < 0 ? $"−{-seconds} s" : $"+{seconds} s");
+    }
+
+    public void SeekTo(long ms)
+    {
+        if (LengthMs <= 0) return;
+        ms = Math.Clamp(ms, 0, Math.Max(0, LengthMs - 1000));
+        MediaPlayer.Time = ms;
+        TimeMs = ms;   // show it straight away; the player confirms a moment later
+    }
+
+    [RelayCommand]
+    private void ToggleMute()
+    {
+        IsMuted = !IsMuted;
+        ToastRequested?.Invoke(IsMuted ? "Muted" : $"Volume {Volume:0}%");
+    }
+
+    public void ChangeVolume(int delta)
+    {
+        Volume = Math.Clamp(Volume + delta, 0, 100);
+        IsMuted = false;
+        ToastRequested?.Invoke($"Volume {Volume:0}%");
+    }
+
+    partial void OnVolumeChanged(double value)
+    {
+        if (_hasPlayed) MediaPlayer.Volume = (int)value;
+    }
+
+    partial void OnIsMutedChanged(bool value)
+    {
+        if (_hasPlayed) MediaPlayer.Mute = value;
+    }
+
+    // ------------------------------------------------------------------ tracks
+
+    [RelayCommand]
+    private void SelectAudio(TrackOption? track)
+    {
+        if (track is null) return;
+        MediaPlayer.SetAudioTrack(track.Id);
+        ToastRequested?.Invoke($"Audio: {track.Name}");
+        QueueTrackRefresh();
+    }
+
+    [RelayCommand]
+    private void SelectSubtitle(TrackOption? track)
+    {
+        if (track is null) return;
+        _userChoseSubtitle = true;
+        MediaPlayer.SetSpu(track.Id);
+        ToastRequested?.Invoke(track.Id < 0 ? "Subtitles off" : $"Subtitles: {track.Name}");
+        QueueTrackRefresh();
+    }
+
+    public void CycleSubtitle() => SelectSubtitle(Next(SubtitleTracks));
+
+    public void CycleAudio()
+    {
+        if (AudioTracks.Count > 1) SelectAudio(Next(AudioTracks));
+        else ToastRequested?.Invoke(AudioTracks.Count == 1 ? $"Audio: {AudioTracks[0].Name} (the only track)" : "No audio tracks");
+    }
+
+    [RelayCommand]
+    private void ChangeSubtitleDelay(string deltaMs)
+    {
+        if (long.TryParse(deltaMs, CultureInfo.InvariantCulture, out var d)) ChangeSubtitleDelayBy(d);
+    }
+
+    public void ChangeSubtitleDelayBy(long deltaMs)
+    {
+        SubtitleDelayMs += deltaMs;
+        ToastRequested?.Invoke($"Subtitle delay {SubtitleDelayText}");
+    }
+
+    partial void OnSubtitleDelayMsChanged(long value) => MediaPlayer.SetSpuDelay(value * 1000);   // LibVLC uses microseconds
+
+    /// <summary>Adds a subtitle file picked by hand and switches to it.</summary>
+    public void AddSubtitleFile(string path)
+    {
+        if (!MediaPlayer.AddSlave(MediaSlaveType.Subtitle, new Uri(path).AbsoluteUri, select: true))
+        {
+            ToastRequested?.Invoke("That subtitle file couldn't be loaded");
+            return;
+        }
+        _loadedSubtitlePath = path;
+        _loadedSubtitleCount++;
+        _userChoseSubtitle = true;
+        ToastRequested?.Invoke($"Subtitles: {Path.GetFileName(path)}");
+    }
+
+    private static TrackOption? Next(IList<TrackOption> tracks)
+    {
+        if (tracks.Count == 0) return null;
+        var current = tracks.ToList().FindIndex(t => t.IsCurrent);
+        return tracks[(current + 1) % tracks.Count];
+    }
+
+    // Track events arrive in bursts (one per stream at start), so rebuild the menus once per burst
+    private void QueueTrackRefresh()
+    {
+        if (_tracksRefreshQueued || _stopped) return;
+        _tracksRefreshQueued = true;
+        _ui.BeginInvoke(RefreshTracks, DispatcherPriority.Background);
+    }
+
+    private void RefreshTracks()
+    {
+        _tracksRefreshQueued = false;
+        if (_stopped) return;
+
+        // Subtitles start off (the default setting). VLC switches external files on by itself, so undo that
+        // until the user picks something. Phase 11 replaces this with the preferred language rules.
+        if (!_userChoseSubtitle && MediaPlayer.Spu >= 0) MediaPlayer.SetSpu(-1);
+
+        using var media = MediaPlayer.Media;   // a new reference each time: dispose it
+        var info = (media?.Tracks ?? []).GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.First());
+
+        // Audio
+        var audio = MediaPlayer.AudioTrackDescription.Where(d => d.Id >= 0).ToList();
+        var audioNames = MediaFormat.Disambiguate(audio.Select((d, i) => info.TryGetValue(d.Id, out var t)
+            ? MediaFormat.AudioTrackName(t.Language, t.Description, MediaFormat.FourCC(t.Codec), (int)t.Data.Audio.Channels, i + 1)
+            : d.Name ?? $"Track {i + 1}").ToList());
+        var currentAudio = MediaPlayer.AudioTrack;
+        Replace(AudioTracks, audio.Select((d, i) => new TrackOption(d.Id, audioNames[i], d.Id == currentAudio)));
+        OnPropertyChanged(nameof(HasNoAudioTracks));
+
+        // Subtitles. Files added as slaves come after the embedded tracks, so the last N are the external ones.
+        var subs = MediaPlayer.SpuDescription.Where(d => d.Id >= 0).OrderBy(d => d.Id).ToList();
+        var firstExternal = subs.Count - (_sidecars.Count + _loadedSubtitleCount);
+        var subNames = MediaFormat.Disambiguate(subs.Select((d, i) => info.TryGetValue(d.Id, out var t)
+            ? MediaFormat.SubtitleTrackName(t.Language, t.Description, i >= firstExternal, i + 1)
+            : d.Name ?? $"Track {i + 1}").ToList());
+        var currentSpu = MediaPlayer.Spu;
+        Replace(SubtitleTracks, subs.Select((d, i) => new TrackOption(d.Id, subNames[i], d.Id == currentSpu))
+                                    .Prepend(new TrackOption(-1, "Off", currentSpu < 0)));
+    }
+
+    private static void Replace(ObservableCollection<TrackOption> target, IEnumerable<TrackOption> items)
+    {
+        var list = items.ToList();
+        if (target.SequenceEqual(list)) return;
+        target.Clear();
+        foreach (var item in list) target.Add(item);
+    }
+
+    /// <summary>"0 ms", "+300 ms", "−1.2 s".</summary>
+    internal static string FormatDelay(long ms)
+    {
+        if (ms == 0) return "0 ms";
+        var sign = ms > 0 ? "+" : "−";
+        var abs = Math.Abs(ms);
+        return abs < 1000
+            ? $"{sign}{abs} ms"
+            : $"{sign}{(abs / 1000.0).ToString("0.0#", CultureInfo.CurrentCulture)} s";
+    }
+}

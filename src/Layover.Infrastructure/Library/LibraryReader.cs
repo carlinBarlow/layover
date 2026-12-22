@@ -185,6 +185,35 @@ public sealed class LibraryReader(IDbContextFactory<LayoverDbContext> dbFactory)
                                     s.PosterPath, s.BackdropPath, s.FolderPath, s.MetadataStatus, !s.LibraryFolder.IsAvailable, seasons);
     }
 
+    // ------------------------------------------------------------------ player
+
+    public async Task<PlayableInfo?> GetPlayableAsync(MediaKind kind, int id, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        if (kind == MediaKind.Movie)
+        {
+            return await db.Movies.AsNoTracking()
+                .Where(m => m.Id == id)
+                .Select(m => new PlayableInfo(MediaKind.Movie, m.Id, m.FilePath, m.Title, null, !m.LibraryFolder.IsAvailable))
+                .FirstOrDefaultAsync(ct);
+        }
+
+        var e = await db.Episodes.AsNoTracking()
+            .Where(x => x.Id == id)
+            .Select(x => new { x.Id, x.SeriesId, x.FilePath, x.SeasonNumber, x.EpisodeNumber, x.EpisodeNumberEnd, x.Title })
+            .FirstOrDefaultAsync(ct);
+        if (e is null) return null;
+
+        var show = await db.Series.AsNoTracking()
+            .Where(s => s.Id == e.SeriesId)
+            .Select(s => new { s.Title, s.LibraryFolder.IsAvailable })
+            .FirstOrDefaultAsync(ct);
+        if (show is null) return null;
+
+        var code = DisplayText.EpisodeCode(e.SeasonNumber, e.EpisodeNumber, e.EpisodeNumberEnd);
+        return new PlayableInfo(MediaKind.Episode, e.Id, e.FilePath, show.Title, DisplayText.JoinParts(code, e.Title), !show.IsAvailable);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private sealed record MovieRow(int Id, string Title, string SortTitle, int? Year, string? PosterPath, double? Rating,

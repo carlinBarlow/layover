@@ -1,4 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Layover.App.Playback;
 using Layover.App.Services;
 using Layover.App.ViewModels.Items;
 using Layover.Core;
@@ -10,9 +12,14 @@ namespace Layover.App.ViewModels;
 
 /// <summary>The show page: header like the movie page, season chips, and the selected season's episodes.</summary>
 public partial class SeriesDetailViewModel(ILibraryReader reader, IMetadataService metadata, IDialogService dialogs,
-                                           ILogger<SeriesDetailViewModel> log)
+                                           IPlaybackLauncher player, ILogger<SeriesDetailViewModel> log)
     : DetailPageViewModel(metadata, dialogs, log)
 {
+    /// <summary>Plays the episode, resuming where it was left off.</summary>
+    [RelayCommand]
+    private Task PlayEpisode(EpisodeItemViewModel? episode) =>
+        episode is null ? Task.CompletedTask : player.PlayAsync(MediaKind.Episode, episode.Info.Id);
+
     [ObservableProperty]
     private SeriesDetailInfo? _series;
 

@@ -1,7 +1,10 @@
 using Layover.App.Navigation;
+using Layover.App.Playback;
 using Layover.App.Services;
 using Layover.App.ViewModels;
 using Layover.App.Views;
+using Layover.Core.Services;
+using LibVLCSharp.Shared;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Layover.App;
@@ -25,7 +28,17 @@ public static class AppServiceCollectionExtensions
         services.AddTransient<SeriesDetailViewModel>();
         services.AddTransient<FixMatchViewModel>();
 
-        // LibVLC and the player are registered in Phase 9
+        // One LibVLC for the whole app. Creating it loads the plugins (slow the first time), so it is lazy
+        // and App warms it up in the background after startup.
+        services.AddSingleton(_ => new Lazy<LibVLC>(() =>
+        {
+            LibVLCSharp.Shared.Core.Initialize();
+            // Our own matcher picks the sidecar subtitles; VLC's fuzzy one would add duplicates and strays
+            return new LibVLC("--no-video-title-show", "--no-sub-autodetect-file");
+        }));
+        services.AddSingleton<IMediaProbe, LibVlcMediaProbe>();
+        services.AddSingleton<IPlaybackLauncher, PlaybackLauncher>();
+        services.AddTransient<PlayerViewModel>();
         return services;
     }
 }

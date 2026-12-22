@@ -17,7 +17,14 @@ public interface ILibraryReader
 
     /// <summary>Null if the show no longer exists.</summary>
     Task<SeriesDetailInfo?> GetSeriesAsync(int id, CancellationToken ct = default);
+
+    /// <summary>What the player needs to open a movie or episode. Null if it no longer exists.</summary>
+    Task<PlayableInfo?> GetPlayableAsync(MediaKind kind, int id, CancellationToken ct = default);
 }
+
+/// <param name="Title">The movie title, or the show title for an episode.</param>
+/// <param name="Subtitle">"S01E02 · Pilot" for an episode; null for a movie.</param>
+public record PlayableInfo(MediaKind Kind, int Id, string FilePath, string Title, string? Subtitle, bool IsUnavailable);
 
 public enum LibraryItemKind { Movie, Series, Episode }
 

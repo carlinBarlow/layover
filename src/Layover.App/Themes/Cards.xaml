@@ -76,6 +76,47 @@
         </Setter>
     </Style>
 
+    <!-- A full width clickable row (episode lists): no chrome, a soft highlight on hover -->
+    <Style x:Key="RowButton" TargetType="Button">
+        <Setter Property="OverridesDefaultStyle" Value="True"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Row" CornerRadius="10" Padding="12" Margin="0,0,0,4" Background="Transparent">
+                        <ContentPresenter/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Row" Property="Background" Value="{StaticResource SurfaceBrush}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Round play symbol over a still or card image, shown while the mouse is over its button -->
+    <Style x:Key="HoverPlayBadge" TargetType="ContentControl">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsHitTestVisible" Value="False"/>
+        <Setter Property="HorizontalAlignment" Value="Center"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Visibility" Value="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Button}, Converter={StaticResource BoolToVisibility}}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContentControl">
+                    <Border Width="52" Height="52" CornerRadius="26" Background="#B3000000" BorderBrush="#CCFFFFFF" BorderThickness="1.5">
+                        <TextBlock Text="&#xE768;" Style="{StaticResource IconText}" FontSize="20" Foreground="White"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" Margin="3,0,0,0"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- ===== Poster card (160 x 240 image, title, subtitle) ===== -->
 
     <DataTemplate x:Key="PosterCardTemplate" DataType="{x:Type items:PosterItemViewModel}">
@@ -127,11 +168,24 @@
 
     <!-- ===== Wide card (280 x 158, 16:9): Continue Watching and episodes ===== -->
 
+    <!-- A click plays. Tag carries the page's view model to the context menu, which sits outside the visual
+         tree and can't find it with an ancestor binding. -->
     <DataTemplate x:Key="WideCardTemplate" DataType="{x:Type items:WideItemViewModel}">
         <Button Style="{StaticResource CardButton}" Width="280" Margin="8,8,8,12"
                 AutomationProperties.Name="{Binding Title}"
+                Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                 Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                 CommandParameter="{Binding}">
+            <Button.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="{Binding PlayLabel}" Icon="&#xE768;"
+                              Command="{Binding PlacementTarget.Tag.OpenCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding}"/>
+                    <MenuItem Header="{Binding DetailsLabel}" Icon="&#xE8A7;"
+                              Command="{Binding PlacementTarget.Tag.ShowDetailsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding}"/>
+                </ContextMenu>
+            </Button.ContextMenu>
             <StackPanel>
                 <Border Height="158" CornerRadius="8">
                     <Border.Clip>
@@ -144,6 +198,7 @@
                         </Border>
                         <Image controls:ImageLoader.Path="{Binding ImagePath}" controls:ImageLoader.DecodeWidth="560"
                                Stretch="UniformToFill"/>
+                        <ContentControl Style="{StaticResource HoverPlayBadge}"/>
                         <ProgressBar Style="{StaticResource CardProgress}" Value="{Binding Progress, Mode=OneWay}"
                                      Visibility="{Binding Progress, Converter={StaticResource ProgressToVisibility}}"/>
                         <Border Background="#B0000000" Visibility="{Binding IsUnavailable, Converter={StaticResource BoolToVisibility}}">

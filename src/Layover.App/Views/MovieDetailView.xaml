@@ -56,10 +56,18 @@
                         <!-- Actions -->
                         <StackPanel Orientation="Horizontal" Margin="0,24,0,0">
                             <Button Style="{StaticResource PrimaryButton}" Command="{Binding PlayCommand}" Padding="28,11"
-                                    ToolTip="Playback arrives with the player in the next update" ToolTipService.ShowOnDisabled="True">
+                                    AutomationProperties.Name="{Binding PlayText}">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE768;" Style="{StaticResource IconText}" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/>
                                     <TextBlock Text="{Binding PlayText}"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource GhostButton}" Command="{Binding StartOverCommand}" Padding="20,10" Margin="12,0,0,0"
+                                    AutomationProperties.Name="Start over"
+                                    Visibility="{Binding CanResume, Converter={StaticResource BoolToVisibility}}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE72C;" Style="{StaticResource IconText}" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <TextBlock Text="Start over"/>
                                 </StackPanel>
                             </Button>
                             <Button Style="{StaticResource IconButton}" Content="&#xE712;" Margin="12,0,0,0" Width="44" Height="44"

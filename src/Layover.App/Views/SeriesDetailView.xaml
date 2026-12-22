@@ -72,10 +72,11 @@
                                Visibility="{Binding HasSeveralSeasons, Converter={StaticResource InverseBoolToVisibility}}"/>
 
                     <!-- Episodes -->
-                    <ItemsControl ItemsSource="{Binding Episodes}" Focusable="False">
+                    <ItemsControl x:Name="EpisodeList" ItemsSource="{Binding Episodes}" Focusable="False">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border x:Name="Row" CornerRadius="10" Padding="12" Margin="0,0,0,4" Background="Transparent">
+                                <Button Style="{StaticResource RowButton}" AutomationProperties.Name="{Binding PlayName}"
+                                        Command="{Binding DataContext.PlayEpisodeCommand, ElementName=EpisodeList}" CommandParameter="{Binding}">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto"/>
@@ -92,6 +93,7 @@
                                                 <Image controls:ImageLoader.Path="{Binding StillPath}" controls:ImageLoader.DecodeWidth="480" Stretch="UniformToFill"/>
                                                 <ProgressBar Style="{StaticResource CardProgress}" Value="{Binding Progress, Mode=OneWay}"
                                                              Visibility="{Binding Progress, Converter={StaticResource ProgressToVisibility}}"/>
+                                                <ContentControl Style="{StaticResource HoverPlayBadge}"/>
                                             </Grid>
                                         </Border>
 
@@ -110,12 +112,7 @@
                                                        Visibility="{Binding Overview, Converter={StaticResource NotEmptyToVisibility}}"/>
                                         </StackPanel>
                                     </Grid>
-                                </Border>
-                                <DataTemplate.Triggers>
-                                    <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="Row" Property="Background" Value="{StaticResource SurfaceBrush}"/>
-                                    </Trigger>
-                                </DataTemplate.Triggers>
+                                </Button>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>

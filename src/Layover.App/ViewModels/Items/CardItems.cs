@@ -1,4 +1,5 @@
 using Layover.Core;
+using Layover.Core.Models;
 using Layover.Core.Services;
 
 namespace Layover.App.ViewModels.Items;
@@ -39,4 +40,11 @@ public sealed class WideItemViewModel(WideCardInfo info)
     public double Progress => Info.Progress;
     public bool IsUnavailable => Info.IsUnavailable;
     public string PlaceholderGlyph => Info.Kind == LibraryItemKind.Movie ? "\uE8B2" : "\uE7F4";
+
+    public MediaKind MediaKind => Info.Kind == LibraryItemKind.Movie ? MediaKind.Movie : MediaKind.Episode;
+
+    /// <summary>Menu wording: "Resume" for a started item, otherwise "Play".</summary>
+    public string PlayLabel => Info.Progress > 0 ? "Resume" : "Play";
+
+    public string DetailsLabel => Info.Kind == LibraryItemKind.Movie ? "Go to movie" : "Go to show";
 }

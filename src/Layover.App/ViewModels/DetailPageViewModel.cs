@@ -20,6 +20,12 @@ public abstract partial class DetailPageViewModel : ObservableObject, INavigatio
         Metadata = metadata;
         Dialogs = dialogs;
         Log = log;
+
+        // After a scan, a metadata change or playback (new progress, Resume point, watched tick)
+        WeakReferenceMessenger.Default.Register<DetailPageViewModel, LibraryChangedMessage>(this, static (vm, msg) =>
+        {
+            if (vm.ItemId != 0) _ = vm.ReloadAsync();
+        });
     }
 
     protected IMetadataService Metadata { get; }
@@ -62,11 +68,10 @@ public abstract partial class DetailPageViewModel : ObservableObject, INavigatio
     private bool CanChangeMetadata() => !IsBusy;
 
     [RelayCommand(CanExecute = nameof(CanChangeMetadata))]
-    private async Task FixMatch()
+    private void FixMatch()
     {
         var (title, year) = SearchHint;
-        if (!Dialogs.ShowFixMatch(Kind, ItemId, title, year)) return;
-        await AfterMetadataChangeAsync();
+        if (Dialogs.ShowFixMatch(Kind, ItemId, title, year)) NotifyLibraryChanged();
     }
 
     [RelayCommand(CanExecute = nameof(CanChangeMetadata))]
@@ -92,7 +97,7 @@ public abstract partial class DetailPageViewModel : ObservableObject, INavigatio
         {
             IsBusy = false;
         }
-        await AfterMetadataChangeAsync();
+        NotifyLibraryChanged();
     }
 
     [RelayCommand]
@@ -109,9 +114,6 @@ public abstract partial class DetailPageViewModel : ObservableObject, INavigatio
         Process.Start(new ProcessStartInfo("explorer.exe", args) { UseShellExecute = true });
     }
 
-    private async Task AfterMetadataChangeAsync()
-    {
-        await ReloadAsync();
-        WeakReferenceMessenger.Default.Send(new LibraryChangedMessage());   // grids and Home show the new poster
-    }
+    // This page reloads through its own LibraryChangedMessage handler, along with the grids and Home
+    private static void NotifyLibraryChanged() => WeakReferenceMessenger.Default.Send(new LibraryChangedMessage());
 }

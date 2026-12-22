@@ -30,6 +30,9 @@ public sealed class EpisodeItemViewModel(EpisodeInfo info)
         DisplayText.Runtime(Info.RuntimeMinutes),
         Info.AirDate?.ToString("d MMM yyyy", CultureInfo.CurrentCulture));
 
+    /// <summary>What screen readers (and UI tests) call the row: "Play Episode 1", "Resume 3. Pilot".</summary>
+    public string PlayName => (Info.Progress > 0 && !Info.IsWatched ? "Resume " : "Play ") + Heading;
+
     public string? Overview => Info.Overview;
     public string? StillPath => Info.StillPath;
     public bool IsWatched => Info.IsWatched;

@@ -1,6 +1,7 @@
 using System.IO;   // WPF projects leave System.IO out of implicit usings
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Layover.App.Playback;
 using Layover.App.Services;
 using Layover.Core;
 using Layover.Core.Models;
@@ -11,12 +12,19 @@ namespace Layover.App.ViewModels;
 
 /// <summary>The movie page: backdrop, poster, details and actions.</summary>
 public partial class MovieDetailViewModel(ILibraryReader reader, IMetadataService metadata, IDialogService dialogs,
+                                          IPlaybackLauncher player, IMediaInfoService mediaInfo,
                                           ILogger<MovieDetailViewModel> log)
     : DetailPageViewModel(metadata, dialogs, log)
 {
     /// <summary>Null until loaded. Every display property below derives from it.</summary>
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(PlayCommand), nameof(StartOverCommand))]
     private MovieDetailInfo? _movie;
+
+    /// <summary>"720p H.264" and "AC3 5.1", read from the file on the first visit.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FileLine))]
+    private MediaTechInfo? _techInfo;
 
     protected override LibraryKind Kind => LibraryKind.Movies;
     protected override (string Title, int? Year) SearchHint => (Movie?.Title ?? "", Movie?.Year);
@@ -38,11 +46,15 @@ public partial class MovieDetailViewModel(ILibraryReader reader, IMetadataServic
     public bool IsWatched => Movie?.IsWatched ?? false;
     public double Progress => Movie?.Progress ?? 0;
 
-    /// <summary>"Play", or "Resume 1:12:34" when a position is saved.</summary>
-    public string PlayText => Movie is { PositionMs: > 0, IsWatched: false } m ? $"Resume {DisplayText.Clock(m.PositionMs)}" : "Play";
+    /// <summary>A saved position to resume from (it is cleared once the movie counts as watched).</summary>
+    public bool CanResume => Movie is { PositionMs: > 0, IsWatched: false };
 
-    /// <summary>"Sintel (2010).mkv · 1.4 GB"</summary>
-    public string FileLine => Movie is null ? "" : DisplayText.JoinParts(Path.GetFileName(Movie.FilePath), DisplayText.FileSize(Movie.FileSize));
+    /// <summary>"Play", or "Resume 1:12:34" when a position is saved.</summary>
+    public string PlayText => CanResume ? $"Resume {DisplayText.Clock(Movie!.PositionMs)}" : "Play";
+
+    /// <summary>"Sintel (2010).mkv · 650 MB · 720p H.264 · AC3 5.1"</summary>
+    public string FileLine => Movie is null ? "" : DisplayText.JoinParts(
+        Path.GetFileName(Movie.FilePath), DisplayText.FileSize(Movie.FileSize), TechInfo?.Video, TechInfo?.Audio);
 
     /// <summary>A warning when the file can't be played right now.</summary>
     public string? AvailabilityNote => Movie switch
@@ -58,11 +70,26 @@ public partial class MovieDetailViewModel(ILibraryReader reader, IMetadataServic
     {
         Movie = await reader.GetMovieAsync(ItemId);
         IsGone = Movie is null;
+        if (Movie is null) return;
+
+        if (Movie.VideoInfo is not null || Movie.AudioInfo is not null)
+            TechInfo = new MediaTechInfo(Movie.VideoInfo, Movie.AudioInfo);
+        else if (!Movie.IsUnavailable && !Movie.IsMissing)
+            await LoadTechInfoAsync();
     }
 
-    /// <summary>Playback arrives with the player (Phase 9); the button is shown but disabled until then.</summary>
-    [RelayCommand(CanExecute = nameof(CanPlay))]
-    private void Play() { }
+    // First visit: read the streams from the file (about 50 ms locally) and keep them for next time
+    private async Task LoadTechInfoAsync()
+    {
+        try { TechInfo = await mediaInfo.GetMovieTechInfoAsync(ItemId); }
+        catch (Exception ex) { Log.LogDebug(ex, "Reading stream info failed"); }
+    }
 
-    private static bool CanPlay() => false;
+    private bool CanPlay() => Movie is { IsUnavailable: false, IsMissing: false };
+
+    [RelayCommand(CanExecute = nameof(CanPlay))]
+    private Task Play() => player.PlayAsync(MediaKind.Movie, ItemId);
+
+    [RelayCommand(CanExecute = nameof(CanPlay))]
+    private Task StartOver() => player.PlayAsync(MediaKind.Movie, ItemId, fromStart: true);
 }

@@ -195,6 +195,37 @@ public sealed class LibraryReaderTests : IAsyncLifetime
         Assert.Null(series.Seasons[0].Episodes[0].Title);   // no metadata yet; the page shows "Episode 1"
     }
 
+    // ---------------------------------------------------------------- player
+
+    [Fact]
+    public async Task Playable_movie_has_its_path_and_title()
+    {
+        await AddMovies(@"Alpha (2001)\Alpha (2001).mkv");
+        var id = await IdOf<Movie>("Alpha");
+
+        var item = await _reader.GetPlayableAsync(MediaKind.Movie, id);
+
+        Assert.NotNull(item);
+        Assert.Equal(("Alpha", (string?)null, false), (item.Title, item.Subtitle, item.IsUnavailable));
+        Assert.EndsWith("Alpha (2001).mkv", item.FilePath);
+        Assert.Null(await _reader.GetPlayableAsync(MediaKind.Movie, 9999));
+    }
+
+    [Fact]
+    public async Task Playable_episode_is_titled_by_its_show_with_the_episode_below()
+    {
+        await AddShows(@"Show (2020)\Season 01\Show S01E02.mkv");
+        await using (var db = _db.CreateDbContext())
+            await db.Episodes.ExecuteUpdateAsync(s => s.SetProperty(e => e.Title, "The Second"));
+        var id = (await Ids<Episode>())[0];
+
+        var item = await _reader.GetPlayableAsync(MediaKind.Episode, id);
+
+        Assert.NotNull(item);
+        Assert.Equal((MediaKind.Episode, "Show", "S01E02 · The Second"), (item.Kind, item.Title, item.Subtitle));
+        Assert.Null(await _reader.GetPlayableAsync(MediaKind.Episode, 9999));
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private async Task AddMovies(params string[] files)
