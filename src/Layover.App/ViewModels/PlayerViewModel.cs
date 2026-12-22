@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Layover.App.Interop;
 using Layover.Core;
+using Layover.Core.Models;
 using Layover.Core.Parsing;
 using Layover.Core.Services;
 using LibVLCSharp.Shared;
@@ -31,14 +32,24 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     private readonly Dispatcher _ui = Application.Current.Dispatcher;
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromSeconds(5) };
 
+    private readonly DispatcherTimer _subtitleTimeout = new() { Interval = TimeSpan.FromSeconds(3) };
+
     private PlayableInfo? _item;
     private long _startMs;
-    private IReadOnlyList<SubtitleFileInfo> _sidecars = [];
-    private string? _loadedSubtitlePath;
-    private int _loadedSubtitleCount;
-    private bool _userChoseSubtitle;
+    private PlaybackState _saved = new();
+    private IReadOnlyList<SubtitleFileInfo> _subtitleFiles = [];
+    private bool _userChoseAudio, _userChoseSubtitle;
     private bool _hasPlayed, _ended, _stopped, _tracksRefreshQueued;
     private DateTime _startedUtc;
+
+    // Subtitle files are added one at a time after playback starts, so each new track id is known to belong to
+    // its file. (Added up front, VLC reorders them and takes the language from the last word of the file name,
+    // so "Movie.en.forced.srt" would be language "forced".)
+    private readonly Queue<PendingSubtitle> _subtitleQueue = new();
+    private PendingSubtitle? _pendingSubtitle;
+    private readonly Dictionary<int, SubtitleFileInfo> _externalTracks = [];
+
+    private sealed record PendingSubtitle(SubtitleFileInfo File, bool SelectWhenLoaded);
 
     public PlayerViewModel(Lazy<LibVLC> libVlc, IPlaybackStateService state, ISettingsService settings, ILogger<PlayerViewModel> log)
     {
@@ -64,11 +75,16 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         MediaPlayer.Paused += (_, _) => Ui(OnPaused);
         MediaPlayer.EndReached += (_, _) => Ui(() => _ = OnEndReachedAsync());
         MediaPlayer.EncounteredError += (_, _) => Ui(OnError);
-        MediaPlayer.ESAdded += (_, _) => Ui(QueueTrackRefresh);
+        MediaPlayer.ESAdded += (_, e) =>
+        {
+            var (type, id) = (e.Type, e.Id);
+            Ui(() => { OnTrackAdded(type, id); QueueTrackRefresh(); });
+        };
         MediaPlayer.ESDeleted += (_, _) => Ui(QueueTrackRefresh);
         MediaPlayer.ESSelected += (_, _) => Ui(QueueTrackRefresh);
 
         _saveTimer.Tick += async (_, _) => await SaveProgressAsync();
+        _subtitleTimeout.Tick += (_, _) => OnSubtitleLoadTimedOut();
     }
 
     public MediaPlayer MediaPlayer { get; }
@@ -150,14 +166,18 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     // ------------------------------------------------------------------ lifetime
 
     /// <param name="startMs">Where to begin; 0 for the start.</param>
-    /// <param name="sidecars">Subtitle files next to the video, found by <see cref="SubtitleFinder"/>.</param>
-    public void Load(PlayableInfo item, long startMs, IReadOnlyList<SubtitleFileInfo> sidecars)
+    /// <param name="saved">The item's saved state: track choices and subtitle delay from last time.</param>
+    /// <param name="subtitleFiles">Subtitle files next to the video (found by <see cref="SubtitleFinder"/>), plus
+    /// the file loaded by hand last time if it still exists.</param>
+    public void Load(PlayableInfo item, long startMs, PlaybackState saved, IReadOnlyList<SubtitleFileInfo> subtitleFiles)
     {
         _item = item;
         _startMs = startMs;
-        _sidecars = sidecars;
+        _saved = saved;
+        _subtitleFiles = subtitleFiles;
         Title = item.Title;
         Subtitle = item.Subtitle;
+        SubtitleDelayMs = saved.SubtitleDelayMs;   // applied again once playback starts, in case this didn't stick
     }
 
     /// <summary>Starts playback. Call once the VideoView has its MediaPlayer.</summary>
@@ -168,11 +188,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         if (_startMs > 0)
             media.AddOption(":start-time=" + (_startMs / 1000.0).ToString("0.###", CultureInfo.InvariantCulture));
 
-        // LibVLC was created with --no-sub-autodetect-file, so these are the only external subtitles,
-        // matched by our own rules (the same ones the library scan uses)
-        foreach (var sub in _sidecars)
-            media.AddSlave(MediaSlaveType.Subtitle, 0, new Uri(sub.Path).AbsoluteUri);
-
+        // LibVLC was created with --no-sub-autodetect-file, so the only external subtitles are the ones we
+        // add (matched by the same rules the library scan uses), once playback has started
         _startedUtc = DateTime.UtcNow;
         MediaPlayer.Play(media);   // the player keeps its own reference to the media
         _saveTimer.Start();
@@ -190,11 +207,17 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         await SaveProgressAsync();
         if (_item is not null && _hasPlayed && !_ended)
         {
-            try
+            // Only what the user picked is remembered. Tracks chosen from the preferences aren't saved, so
+            // changing a preference in Settings still applies to things already started.
+            var audio = _userChoseAudio ? MediaPlayer.AudioTrack : _saved.AudioTrackId;
+            int? spu = _saved.SubtitleTrackId;
+            var spuPath = _saved.ExternalSubtitlePath;
+            if (_userChoseSubtitle)
             {
-                await _state.SaveTrackPrefsAsync(_item.Kind, _item.Id, MediaPlayer.AudioTrack,
-                                                 _userChoseSubtitle ? MediaPlayer.Spu : null, _loadedSubtitlePath, SubtitleDelayMs);
+                spu = MediaPlayer.Spu;
+                spuPath = _externalTracks.GetValueOrDefault(MediaPlayer.Spu)?.Path;   // a file's id can differ next time
             }
+            try { await _state.SaveTrackPrefsAsync(_item.Kind, _item.Id, audio, spu, spuPath, SubtitleDelayMs); }
             catch (Exception ex) { _log.LogWarning(ex, "Saving track choices failed"); }
         }
 
@@ -209,6 +232,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _saveTimer.Stop();
+        _subtitleTimeout.Stop();
         MediaPlayer.Dispose();
     }
 
@@ -225,9 +249,13 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
 
         _hasPlayed = true;
         _log.LogDebug("Playback started {Ms} ms after Play", (long)(DateTime.UtcNow - _startedUtc).TotalMilliseconds);
-        // A volume set before playback starts doesn't always stick, so apply it now
+        // A volume or delay set before playback starts doesn't always stick, so apply them now
         MediaPlayer.Volume = (int)Volume;
         MediaPlayer.Mute = IsMuted;
+        if (SubtitleDelayMs != 0) MediaPlayer.SetSpuDelay(SubtitleDelayMs * 1000);
+
+        foreach (var file in _subtitleFiles) _subtitleQueue.Enqueue(new PendingSubtitle(file, SelectWhenLoaded: false));
+        LoadNextSubtitle();
         QueueTrackRefresh();
     }
 
@@ -333,6 +361,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     private void SelectAudio(TrackOption? track)
     {
         if (track is null) return;
+        _userChoseAudio = true;
         MediaPlayer.SetAudioTrack(track.Id);
         ToastRequested?.Invoke($"Audio: {track.Name}");
         QueueTrackRefresh();
@@ -370,19 +399,73 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
 
     partial void OnSubtitleDelayMsChanged(long value) => MediaPlayer.SetSpuDelay(value * 1000);   // LibVLC uses microseconds
 
-    /// <summary>Adds a subtitle file picked by hand and switches to it.</summary>
+    /// <summary>Adds a subtitle file picked by hand and switches to it once it has loaded.</summary>
     public void AddSubtitleFile(string path)
     {
-        if (!MediaPlayer.AddSlave(MediaSlaveType.Subtitle, new Uri(path).AbsoluteUri, select: true))
+        if (_item is null) return;
+        _userChoseSubtitle = true;   // don't let the preferences switch away meanwhile
+
+        var loaded = _externalTracks.FirstOrDefault(kv => SamePath(kv.Value.Path, path));
+        if (loaded.Value is not null)
         {
-            ToastRequested?.Invoke("That subtitle file couldn't be loaded");
+            MediaPlayer.SetSpu(loaded.Key);
+            ToastRequested?.Invoke($"Subtitles: {Path.GetFileName(path)}");
             return;
         }
-        _loadedSubtitlePath = path;
-        _loadedSubtitleCount++;
-        _userChoseSubtitle = true;
-        ToastRequested?.Invoke($"Subtitles: {Path.GetFileName(path)}");
+
+        // Named after the video ("Movie.en.srt") it gets a language; otherwise it shows as its file name
+        var file = SubtitleFinder.Match(_item.FilePath, path) ?? new SubtitleFileInfo(path, null, false, false);
+        _subtitleQueue.Enqueue(new PendingSubtitle(file, SelectWhenLoaded: true));
+        if (_hasPlayed) LoadNextSubtitle();
     }
+
+    // ------------------------------------------------------------------ loading subtitle files
+
+    private void LoadNextSubtitle()
+    {
+        if (_pendingSubtitle is not null || _stopped) return;
+        while (_subtitleQueue.TryDequeue(out var next))
+        {
+            if (MediaPlayer.AddSlave(MediaSlaveType.Subtitle, new Uri(next.File.Path).AbsoluteUri, select: false))
+            {
+                _pendingSubtitle = next;
+                _subtitleTimeout.Start();   // a file VLC can't open never raises ESAdded
+                return;
+            }
+            SubtitleFailed(next);
+        }
+    }
+
+    private void OnTrackAdded(TrackType type, int id)
+    {
+        if (type != TrackType.Text || _pendingSubtitle is not { } pending) return;
+        _subtitleTimeout.Stop();
+        _pendingSubtitle = null;
+        _externalTracks[id] = pending.File;
+
+        if (pending.SelectWhenLoaded)
+        {
+            MediaPlayer.SetSpu(id);
+            ToastRequested?.Invoke($"Subtitles: {Path.GetFileName(pending.File.Path)}");
+        }
+        LoadNextSubtitle();
+    }
+
+    private void OnSubtitleLoadTimedOut()
+    {
+        _subtitleTimeout.Stop();
+        if (_pendingSubtitle is { } pending) SubtitleFailed(pending);
+        _pendingSubtitle = null;
+        LoadNextSubtitle();
+    }
+
+    private void SubtitleFailed(PendingSubtitle sub)
+    {
+        _log.LogWarning("Couldn't load subtitles {Path}", sub.File.Path);
+        if (sub.SelectWhenLoaded) ToastRequested?.Invoke("That subtitle file couldn't be loaded");
+    }
+
+    private static bool SamePath(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     private static TrackOption? Next(IList<TrackOption> tracks)
     {
@@ -404,32 +487,80 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         _tracksRefreshQueued = false;
         if (_stopped) return;
 
-        // Subtitles start off (the default setting). VLC switches external files on by itself, so undo that
-        // until the user picks something. Phase 11 replaces this with the preferred language rules.
-        if (!_userChoseSubtitle && MediaPlayer.Spu >= 0) MediaPlayer.SetSpu(-1);
-
         using var media = MediaPlayer.Media;   // a new reference each time: dispose it
         var info = (media?.Tracks ?? []).GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.First());
+        var prefs = _settings.Current;
 
         // Audio
-        var audio = MediaPlayer.AudioTrackDescription.Where(d => d.Id >= 0).ToList();
-        var audioNames = MediaFormat.Disambiguate(audio.Select((d, i) => info.TryGetValue(d.Id, out var t)
-            ? MediaFormat.AudioTrackName(t.Language, t.Description, MediaFormat.FourCC(t.Codec), (int)t.Data.Audio.Channels, i + 1)
-            : d.Name ?? $"Track {i + 1}").ToList());
+        var audio = MediaPlayer.AudioTrackDescription.Where(d => d.Id >= 0)
+            .Select(d => info.TryGetValue(d.Id, out var t) ? TrackCandidate.Embedded(d.Id, t.Language, t.Description)
+                                                            : new TrackCandidate(d.Id, null, d.Name))
+            .ToList();
+        if (!_userChoseAudio)
+        {
+            // Last time's pick for this item, else the preferred language, else whatever VLC chose
+            var wanted = _saved.AudioTrackId is { } savedId && audio.Any(a => a.Id == savedId)
+                ? savedId
+                : TrackChooser.Audio(audio, prefs.PreferredAudioLanguage);
+            if (wanted is { } a && a != MediaPlayer.AudioTrack)
+            {
+                MediaPlayer.SetAudioTrack(a);
+                _log.LogDebug("Audio track {Id} chosen automatically", a);
+            }
+        }
         var currentAudio = MediaPlayer.AudioTrack;
-        Replace(AudioTracks, audio.Select((d, i) => new TrackOption(d.Id, audioNames[i], d.Id == currentAudio)));
+        var audioNames = MediaFormat.Disambiguate(audio.Select((c, i) => info.TryGetValue(c.Id, out var t)
+            ? MediaFormat.AudioTrackName(t.Language, t.Description, MediaFormat.FourCC(t.Codec), (int)t.Data.Audio.Channels, i + 1)
+            : c.Description ?? $"Track {i + 1}").ToList());
+        Replace(AudioTracks, audio.Select((c, i) => new TrackOption(c.Id, audioNames[i], c.Id == currentAudio)));
         OnPropertyChanged(nameof(HasNoAudioTracks));
 
-        // Subtitles. Files added as slaves come after the embedded tracks, so the last N are the external ones.
-        var subs = MediaPlayer.SpuDescription.Where(d => d.Id >= 0).OrderBy(d => d.Id).ToList();
-        var firstExternal = subs.Count - (_sidecars.Count + _loadedSubtitleCount);
-        var subNames = MediaFormat.Disambiguate(subs.Select((d, i) => info.TryGetValue(d.Id, out var t)
-            ? MediaFormat.SubtitleTrackName(t.Language, t.Description, i >= firstExternal, i + 1)
-            : d.Name ?? $"Track {i + 1}").ToList());
+        // Subtitles. Files we added are described by our own parse of their names, not by VLC's.
+        var subs = MediaPlayer.SpuDescription.Where(d => d.Id >= 0).OrderBy(d => d.Id)
+            .Select(d => _externalTracks.TryGetValue(d.Id, out var f)
+                ? new TrackCandidate(d.Id, f.Language, null, IsExternal: true, IsForced: f.Forced, IsSdh: f.Sdh)
+                : info.TryGetValue(d.Id, out var t) ? TrackCandidate.Embedded(d.Id, t.Language, t.Description)
+                                                    : new TrackCandidate(d.Id, null, d.Name))
+            .ToList();
+        if (!_userChoseSubtitle)
+        {
+            var spoken = info.TryGetValue(currentAudio, out var playing) ? playing.Language : null;
+            var wanted = SavedSubtitle(subs) ?? TrackChooser.Subtitle(subs, prefs.PreferredSubtitleLanguage, spoken);
+            // VLC also switches on tracks by itself (an MKV's default flag), so this runs on every refresh
+            if (wanted != MediaPlayer.Spu)
+            {
+                MediaPlayer.SetSpu(wanted);
+                _log.LogDebug("Subtitle track {Id} chosen automatically", wanted);
+            }
+        }
+        var subNames = MediaFormat.Disambiguate(subs.Select((c, i) => c.IsExternal
+            ? MediaFormat.SubtitleTrackName(c.Language, ExternalLabel(_externalTracks[c.Id]), true, i + 1)
+            : info.TryGetValue(c.Id, out var t) ? MediaFormat.SubtitleTrackName(t.Language, t.Description, false, i + 1)
+                                                : c.Description ?? $"Track {i + 1}").ToList());
         var currentSpu = MediaPlayer.Spu;
         Replace(SubtitleTracks, subs.Select((d, i) => new TrackOption(d.Id, subNames[i], d.Id == currentSpu))
                                     .Prepend(new TrackOption(-1, "Off", currentSpu < 0)));
     }
+
+    /// <summary>The subtitle track the user picked for this item last time, if it is still there.</summary>
+    private int? SavedSubtitle(IReadOnlyList<TrackCandidate> subs)
+    {
+        // A file: matched by path, since its track id depends on the order the files load in. Until it has
+        // loaded (or if it's gone) the preferences decide.
+        if (_saved.ExternalSubtitlePath is { } path)
+            return _externalTracks.Where(kv => SamePath(kv.Value.Path, path)).Select(kv => (int?)kv.Key).FirstOrDefault();
+
+        return _saved.SubtitleTrackId switch
+        {
+            < 0 => TrackChooser.Off,
+            { } id when subs.Any(s => s.Id == id && !s.IsExternal) => id,
+            _ => null,
+        };
+    }
+
+    /// <summary>"Forced" or "SDH" for a subtitle file; its file name when it has no language.</summary>
+    private static string? ExternalLabel(SubtitleFileInfo file) =>
+        file.Forced ? "Forced" : file.Sdh ? "SDH" : file.Language is null ? Path.GetFileName(file.Path) : null;
 
     private static void Replace(ObservableCollection<TrackOption> target, IEnumerable<TrackOption> items)
     {

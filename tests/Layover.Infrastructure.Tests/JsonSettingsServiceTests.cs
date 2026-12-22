@@ -51,6 +51,17 @@ public sealed class JsonSettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task File_default_audio_survives_a_restart()
+    {
+        // null means "the file's default track"; dropping it on save would bring back the "en" default
+        var first = new JsonSettingsService(SettingsPath);
+        first.Current.PreferredAudioLanguage = null;
+        await first.SaveAsync();
+
+        Assert.Null(new JsonSettingsService(SettingsPath).Current.PreferredAudioLanguage);
+    }
+
+    [Fact]
     public void Corrupt_file_gives_defaults_and_keeps_a_copy()
     {
         Directory.CreateDirectory(_dir);

@@ -88,6 +88,47 @@
                 </StackPanel>
             </Border>
 
+            <!-- Playback -->
+            <TextBlock Text="Playback" Style="{StaticResource SectionTitle}" Margin="0,16,0,12"/>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Audio language" Style="{StaticResource BodyText}"/>
+                            <TextBlock Text="Played first when a file has more than one audio track."
+                                       Style="{StaticResource MetaText}" Margin="0,4,0,0"/>
+                        </StackPanel>
+                        <ComboBox Grid.Column="1" Margin="24,0,0,0" VerticalAlignment="Center"
+                                  ItemsSource="{Binding AudioLanguages}" SelectedItem="{Binding AudioLanguage}"
+                                  AutomationProperties.Name="Audio language"/>
+                    </Grid>
+
+                    <Grid Margin="0,20,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Subtitles" Style="{StaticResource BodyText}"/>
+                            <TextBlock Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap">
+                                Turned on in this language when available. When off, forced subtitles for
+                                foreign language scenes still show.
+                            </TextBlock>
+                        </StackPanel>
+                        <ComboBox Grid.Column="1" Margin="24,0,0,0" VerticalAlignment="Center"
+                                  ItemsSource="{Binding SubtitleLanguages}" SelectedItem="{Binding SubtitleLanguage}"
+                                  AutomationProperties.Name="Subtitles language"/>
+                    </Grid>
+
+                    <TextBlock Text="Tracks you pick in the player are remembered for that movie or episode."
+                               Style="{StaticResource CaptionText}" Margin="0,20,0,0"/>
+                </StackPanel>
+            </Border>
+
             <!-- Metadata -->
             <TextBlock Text="Metadata" Style="{StaticResource SectionTitle}" Margin="0,16,0,12"/>
             <Border Style="{StaticResource Card}">

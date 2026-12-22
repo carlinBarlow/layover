@@ -11,9 +11,9 @@ public class AppSettings
     public string MetadataLanguage { get; set; } = "en-US";
 
     // Playback
-    public string PreferredAudioLanguage { get; set; } = "eng";
-    public string? PreferredSubtitleLanguage { get; set; }   // null = subtitles off
-    public bool SubtitlesForcedOnly { get; set; }
+    // Two letter codes; see TrackChooser for how they are applied
+    public string? PreferredAudioLanguage { get; set; } = "en";   // null = the file's default track
+    public string? PreferredSubtitleLanguage { get; set; }        // null = off, except forced subtitles
     public bool HardwareDecoding { get; set; } = true;
     public double Volume { get; set; } = 80;
 

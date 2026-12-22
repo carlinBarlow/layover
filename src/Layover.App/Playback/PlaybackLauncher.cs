@@ -42,10 +42,12 @@ public sealed class PlaybackLauncher(IServiceProvider services, ILibraryReader r
             return;
         }
 
+        var state = await playback.GetAsync(kind, id);
+
         // Off the UI thread: touching a disconnected or sleeping drive can take a few seconds
-        var (exists, sidecars) = await Task.Run(() => File.Exists(item.FilePath)
-            ? (true, SubtitleFinder.FindSidecars(item.FilePath))
-            : (false, (IReadOnlyList<SubtitleFileInfo>)[]));
+        var (exists, subtitles) = await Task.Run(() => File.Exists(item.FilePath)
+            ? (true, SubtitleFiles(item.FilePath, state.ExternalSubtitlePath))
+            : (false, []));
         if (!exists)
         {
             dialogs.ShowError("Can't play this", item.IsUnavailable
@@ -54,12 +56,11 @@ public sealed class PlaybackLauncher(IServiceProvider services, ILibraryReader r
             return;
         }
 
-        var state = await playback.GetAsync(kind, id);
         var start = PlaybackRules.StartPosition(state, fromStart);
 
         await CloseAsync();
         var vm = services.GetRequiredService<PlayerViewModel>();
-        vm.Load(item, start, sidecars);
+        vm.Load(item, start, state, subtitles);
 
         var window = new PlayerWindow(vm) { Owner = Application.Current.MainWindow };
         window.Closed += (_, _) =>
@@ -74,4 +75,16 @@ public sealed class PlaybackLauncher(IServiceProvider services, ILibraryReader r
     }
 
     public Task CloseAsync() => _window?.CloseAndWaitAsync() ?? Task.CompletedTask;
+
+    /// <summary>The subtitle files next to the video, plus the one chosen last time if it lives elsewhere.</summary>
+    private static List<SubtitleFileInfo> SubtitleFiles(string videoPath, string? savedSubtitlePath)
+    {
+        var files = SubtitleFinder.FindSidecars(videoPath).ToList();
+        if (savedSubtitlePath is not null && File.Exists(savedSubtitlePath) &&
+            !files.Any(f => string.Equals(f.Path, savedSubtitlePath, StringComparison.OrdinalIgnoreCase)))
+        {
+            files.Add(SubtitleFinder.Match(videoPath, savedSubtitlePath) ?? new SubtitleFileInfo(savedSubtitlePath, null, false, false));
+        }
+        return files;
+    }
 }
