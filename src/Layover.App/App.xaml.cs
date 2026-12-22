@@ -24,8 +24,15 @@ public partial class App : Application
     private static readonly string InstanceName = "Layover-" + Convert.ToHexString(
         System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(AppPaths.Root.ToUpperInvariant())))[..16];
 
+    /// <summary>
+    /// Exists while any copy of Layover runs, whatever its data folder. The installer and uninstaller look for it
+    /// (AppMutex in installer\Layover.iss) and ask the user to close Layover first. Keep the two names in step.
+    /// </summary>
+    private const string RunningMutexName = "Layover.Running";
+
     private IHost? _host;
     private Mutex? _instance;
+    private Mutex? _running;
     private EventWaitHandle? _activateRequest;
     private RegisteredWaitHandle? _activateWait;
 
@@ -115,6 +122,7 @@ public partial class App : Application
             Log.Information("Layover exited with code {ExitCode}", e.ApplicationExitCode);
         }
         _instance?.Dispose();
+        _running?.Dispose();
         Log.CloseAndFlush();
         base.OnExit(e);
     }
@@ -143,6 +151,7 @@ public partial class App : Application
             return false;
         }
 
+        _running = new Mutex(initiallyOwned: false, RunningMutexName);
         _activateRequest = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceName + ".Activate");
         _activateWait = ThreadPool.RegisterWaitForSingleObject(_activateRequest,
             (_, _) => Dispatcher.BeginInvoke(BringToFront), null, Timeout.Infinite, executeOnlyOnce: false);

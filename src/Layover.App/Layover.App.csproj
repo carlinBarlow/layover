@@ -22,12 +22,17 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <!-- Layover.exe rather than Layover.App.exe; namespaces stay Layover.App -->
+    <AssemblyName>Layover</AssemblyName>
+    <RootNamespace>Layover.App</RootNamespace>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <!-- libVLC ships native x64 binaries -->
     <PlatformTarget>x64</PlatformTarget>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
+    <!-- The UI is English only, so leave out the framework's translated messages (13 folders, about 9 MB) -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- Made from the logo in Themes\Brand.xaml by tools\make-icon.cs -->
     <ApplicationIcon>Assets\layover.ico</ApplicationIcon>
   </PropertyGroup>
@@ -35,6 +40,21 @@
   <ItemGroup>
     <!-- Also a WPF resource, for the window title bars and the taskbar -->
     <Resource Include="Assets\layover.ico" />
+  </ItemGroup>
+
+  <!--
+    LibVLC: only the x64 build (the package otherwise copies x86 and ARM64 too, about 200 MB more), without the
+    .lib import libraries, the Lua scripts, or plugin groups a local file player never loads: streaming out and
+    muxing (casting, transcoding), network service discovery, visualizations and video wall splitters.
+    Applies to normal builds as well, so day to day testing runs the same plugin set the installer ships.
+  -->
+  <PropertyGroup>
+    <VlcWindowsX86Enabled>false</VlcWindowsX86Enabled>
+    <VlcWindowsArm64Enabled>false</VlcWindowsArm64Enabled>
+  </PropertyGroup>
+  <ItemGroup>
+    <VlcWindowsX64IncludeFiles Include="libvlc.dll;libvlccore.dll;hrtfs\%2A%2A;plugins\%2A%2A" />
+    <VlcWindowsX64ExcludeFiles Include="plugins\access_output\%2A%2A;plugins\stream_out\%2A%2A;plugins\mux\%2A%2A;plugins\services_discovery\%2A%2A;plugins\visualization\%2A%2A;plugins\video_splitter\%2A%2A;plugins\lua\%2A%2A" />
   </ItemGroup>
 
 </Project>
