@@ -1,0 +1,117 @@
+using System.Diagnostics;
+using System.IO;   // WPF projects leave System.IO out of implicit usings
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
+using Layover.App.Messages;
+using Layover.App.Navigation;
+using Layover.App.Services;
+using Layover.Core.Models;
+using Layover.Core.Services;
+using Microsoft.Extensions.Logging;
+
+namespace Layover.App.ViewModels;
+
+/// <summary>What the movie and show pages share: loading by id, Fix match, Refresh metadata, Show in folder.</summary>
+public abstract partial class DetailPageViewModel : ObservableObject, INavigationAware
+{
+    protected DetailPageViewModel(IMetadataService metadata, IDialogService dialogs, ILogger log)
+    {
+        Metadata = metadata;
+        Dialogs = dialogs;
+        Log = log;
+    }
+
+    protected IMetadataService Metadata { get; }
+    protected IDialogService Dialogs { get; }
+    protected ILogger Log { get; }
+
+    protected int ItemId { get; private set; }
+    protected abstract LibraryKind Kind { get; }
+
+    /// <summary>The current title and year, used to prefill Fix match.</summary>
+    protected abstract (string Title, int? Year) SearchHint { get; }
+
+    /// <summary>The file or folder that "Show in folder" reveals.</summary>
+    protected abstract string? LocationPath { get; }
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(FixMatchCommand), nameof(RefreshMetadataCommand))]
+    private bool _isBusy;
+
+    /// <summary>True when the item no longer exists (its library was removed while this page was in the back history).</summary>
+    [ObservableProperty]
+    private bool _isGone;
+
+    public async Task OnNavigatedToAsync(object? parameter)
+    {
+        if (parameter is int id) ItemId = id;
+        await ReloadAsync();
+    }
+
+    protected abstract Task ReloadAsync();
+
+    /// <summary>"Details not found on TMDB" and similar, shown under the title; null when matched.</summary>
+    protected static string? StatusNoteFor(MetadataStatus status) => status switch
+    {
+        MetadataStatus.Pending => "Details will be fetched the next time you're online.",
+        MetadataStatus.NotFound => "No match found on TMDB. Use Fix match in the ⋯ menu to pick the right one.",
+        _ => null,
+    };
+
+    private bool CanChangeMetadata() => !IsBusy;
+
+    [RelayCommand(CanExecute = nameof(CanChangeMetadata))]
+    private async Task FixMatch()
+    {
+        var (title, year) = SearchHint;
+        if (!Dialogs.ShowFixMatch(Kind, ItemId, title, year)) return;
+        await AfterMetadataChangeAsync();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanChangeMetadata))]
+    private async Task RefreshMetadata()
+    {
+        IsBusy = true;
+        try
+        {
+            if (!await Metadata.RefreshAsync(Kind, ItemId))
+                Dialogs.ShowError("No match found",
+                    $"TMDB still has no match for \"{SearchHint.Title}\". Use Fix match to search for it by hand.");
+        }
+        catch (InvalidOperationException ex)
+        {
+            Dialogs.ShowError("Couldn't refresh details", ex.Message);
+        }
+        catch (Exception ex)
+        {
+            Log.LogWarning(ex, "Refreshing metadata failed");
+            Dialogs.ShowError("Couldn't refresh details", "Something went wrong while talking to TMDB. Try again later.");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+        await AfterMetadataChangeAsync();
+    }
+
+    [RelayCommand]
+    private void ShowInFolder()
+    {
+        var path = LocationPath;
+        if (path is null || !(File.Exists(path) || Directory.Exists(path)))
+        {
+            Dialogs.ShowError("Can't find the file", "The file isn't there right now. If it's on an external drive, plug it in and try again.");
+            return;
+        }
+        // /select opens the folder with the file highlighted; a folder path just opens the folder
+        var args = File.Exists(path) ? $"/select,\"{path}\"" : $"\"{path}\"";
+        Process.Start(new ProcessStartInfo("explorer.exe", args) { UseShellExecute = true });
+    }
+
+    private async Task AfterMetadataChangeAsync()
+    {
+        await ReloadAsync();
+        WeakReferenceMessenger.Default.Send(new LibraryChangedMessage());   // grids and Home show the new poster
+    }
+}

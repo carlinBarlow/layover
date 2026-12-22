@@ -341,6 +341,47 @@ public sealed class TmdbMetadataServiceTests : IAsyncLifetime
         Assert.Equal("Pilot", (await Single<Episode>()).Title);
     }
 
+    // ---------------------------------------------------------------- Refresh
+
+    [Fact]
+    public async Task Refresh_fetches_again_with_the_known_id_and_keeps_manual()
+    {
+        await ScanMovies(@"Home Video (2015)\Home Video (2015).mkv");
+        var id = (await Single<Movie>()).Id;
+        await _service.ApplyMatchAsync(LibraryKind.Movies, id, 45745);
+        _tmdb.MovieDetails[45745] = _tmdb.MovieDetails[45745] with { Overview = "Updated overview." };
+        _tmdb.Calls.Clear();
+
+        var found = await _service.RefreshAsync(LibraryKind.Movies, id);
+
+        Assert.True(found);
+        Assert.DoesNotContain(_tmdb.Calls, c => c.StartsWith("search"));
+        var movie = await Single<Movie>();
+        Assert.Equal(("Updated overview.", MetadataStatus.Manual), (movie.Overview, movie.MetadataStatus));
+    }
+
+    [Fact]
+    public async Task Refresh_searches_again_for_a_not_found_item()
+    {
+        await ScanMovies(@"Sintel (2010)\Sintel (2010).mkv");
+        await using (var db = _db.CreateDbContext())
+            await db.Movies.ExecuteUpdateAsync(s => s.SetProperty(m => m.MetadataStatus, MetadataStatus.NotFound));
+
+        Assert.True(await _service.RefreshAsync(LibraryKind.Movies, (await Single<Movie>()).Id));
+        Assert.Equal(MetadataStatus.Matched, (await Single<Movie>()).MetadataStatus);
+    }
+
+    [Fact]
+    public async Task Refresh_offline_throws_a_readable_message()
+    {
+        await ScanMovies(@"Sintel (2010)\Sintel (2010).mkv");
+        _tmdb.Online = false;
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _service.RefreshAsync(LibraryKind.Movies, 1));
+        Assert.Contains("can't be reached", ex.Message);
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private async Task ScanMovies(params string[] files)

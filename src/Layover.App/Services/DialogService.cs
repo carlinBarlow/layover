@@ -1,4 +1,8 @@
 using System.Windows;
+using Layover.App.ViewModels;
+using Layover.App.Views.Dialogs;
+using Layover.Core.Models;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Win32;
 
 namespace Layover.App.Services;
@@ -13,9 +17,12 @@ public interface IDialogService
     bool Confirm(string title, string message);
 
     void ShowError(string title, string message);
+
+    /// <summary>Opens Fix match for a movie or show. True when a new match was applied.</summary>
+    bool ShowFixMatch(LibraryKind kind, int itemId, string title, int? year);
 }
 
-public sealed class DialogService : IDialogService
+public sealed class DialogService(IServiceProvider services) : IDialogService
 {
     private static Window? Owner => Application.Current?.MainWindow;
 
@@ -34,5 +41,13 @@ public sealed class DialogService : IDialogService
     {
         if (Owner is { } owner) MessageBox.Show(owner, message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
         else MessageBox.Show(message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    public bool ShowFixMatch(LibraryKind kind, int itemId, string title, int? year)
+    {
+        var vm = services.GetRequiredService<FixMatchViewModel>();
+        vm.Init(kind, itemId, title, year);
+        var dialog = new FixMatchDialog(vm) { Owner = Owner };
+        return dialog.ShowDialog() == true;
     }
 }

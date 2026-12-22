@@ -1,0 +1,213 @@
+using Layover.Core;
+using Layover.Core.Models;
+using Layover.Core.Services;
+using Layover.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace Layover.Infrastructure.Library;
+
+/// <summary>
+/// <see cref="ILibraryReader"/> over EF Core. Every query is AsNoTracking and projects only the columns a page
+/// needs; watch progress is joined in memory from one PlaybackStates query (it is small: one row per item played).
+/// </summary>
+public sealed class LibraryReader(IDbContextFactory<LayoverDbContext> dbFactory) : ILibraryReader
+{
+    private const int RowSize = 20;
+
+    private sealed record State(long PositionMs, long DurationMs, bool IsWatched)
+    {
+        public double Progress => DurationMs > 0 ? Math.Clamp((double)PositionMs / DurationMs, 0, 1) : 0;
+    }
+
+    // ------------------------------------------------------------------ grids
+
+    public async Task<IReadOnlyList<PosterCardInfo>> GetMoviesAsync(CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var states = await StatesAsync(db, MediaKind.Movie, ct);
+        var movies = await MovieCards(db.Movies.AsNoTracking().Where(m => !m.IsMissing)).ToListAsync(ct);
+        return movies.Select(m => WithState(m, states)).ToList();
+    }
+
+    public async Task<IReadOnlyList<PosterCardInfo>> GetShowsAsync(CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+
+        var shows = await db.Series.AsNoTracking()
+            .Where(s => !s.IsMissing)
+            .Select(s => new { s.Id, s.Title, s.SortTitle, s.Year, s.PosterPath, s.CommunityRating, s.DateAddedUtc, s.LibraryFolder.IsAvailable })
+            .ToListAsync(ct);
+
+        var episodes = await db.Episodes.AsNoTracking()
+            .Where(e => !e.IsMissing)
+            .Select(e => new { e.Id, e.SeriesId, e.DateAddedUtc })
+            .ToListAsync(ct);
+        var watched = (await StatesAsync(db, MediaKind.Episode, ct)).Where(kv => kv.Value.IsWatched).Select(kv => kv.Key).ToHashSet();
+        var bySeries = episodes.ToLookup(e => e.SeriesId);
+
+        return shows.Select(s =>
+        {
+            var eps = bySeries[s.Id].ToList();
+            // A show counts as "added" when its newest episode was, so a new season brings it back to the top
+            var added = eps.Count > 0 ? eps.Max(e => e.DateAddedUtc) : s.DateAddedUtc;
+            var allWatched = eps.Count > 0 && eps.All(e => watched.Contains(e.Id));
+            return new PosterCardInfo(LibraryItemKind.Series, s.Id, s.Title, s.SortTitle, s.Year, s.PosterPath,
+                                      s.CommunityRating, added, !s.IsAvailable, allWatched, 0, eps.Count);
+        }).ToList();
+    }
+
+    // ------------------------------------------------------------------ home
+
+    public async Task<HomeInfo> GetHomeAsync(CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+
+        var hasLibraries = await db.LibraryFolders.AnyAsync(ct);
+        var movieStates = await StatesAsync(db, MediaKind.Movie, ct);
+
+        var recentMovies = (await MovieCards(db.Movies.AsNoTracking().Where(m => !m.IsMissing)
+                                               .OrderByDescending(m => m.DateAddedUtc).Take(RowSize))
+                                .ToListAsync(ct))
+            .Select(m => WithState(m, movieStates))
+            .ToList();
+
+        var recentEpisodes = await EpisodeCardsAsync(db,
+            db.Episodes.AsNoTracking().Where(e => !e.IsMissing).OrderByDescending(e => e.DateAddedUtc).Take(RowSize), ct);
+
+        return new HomeInfo(hasLibraries, await ContinueWatchingAsync(db, ct), recentMovies, recentEpisodes);
+    }
+
+    /// <summary>Started but not finished, most recently played first. Movies and episodes mixed.</summary>
+    private static async Task<IReadOnlyList<WideCardInfo>> ContinueWatchingAsync(LayoverDbContext db, CancellationToken ct)
+    {
+        var started = await db.PlaybackStates.AsNoTracking()
+            .Where(p => !p.IsWatched && p.PositionMs > 0)
+            .OrderByDescending(p => p.LastPlayedUtc)
+            .Take(RowSize * 2)   // some may point at missing files
+            .Select(p => new { p.Kind, p.MediaId, p.PositionMs, p.DurationMs })
+            .ToListAsync(ct);
+        if (started.Count == 0) return [];
+
+        var movieIds = started.Where(p => p.Kind == MediaKind.Movie).Select(p => p.MediaId).ToList();
+        var episodeIds = started.Where(p => p.Kind == MediaKind.Episode).Select(p => p.MediaId).ToList();
+
+        var movies = await db.Movies.AsNoTracking()
+            .Where(m => movieIds.Contains(m.Id) && !m.IsMissing)
+            .Select(m => new { m.Id, m.Title, Image = m.BackdropPath ?? m.PosterPath, m.LibraryFolder.IsAvailable })
+            .ToDictionaryAsync(m => m.Id, ct);
+        var episodes = (await EpisodeCardsAsync(db, db.Episodes.AsNoTracking().Where(e => episodeIds.Contains(e.Id) && !e.IsMissing), ct))
+            .ToDictionary(e => e.Id);
+
+        var cards = new List<WideCardInfo>();
+        foreach (var p in started)
+        {
+            var progress = p.DurationMs > 0 ? Math.Clamp((double)p.PositionMs / p.DurationMs, 0, 1) : 0;
+            if (p.Kind == MediaKind.Movie && movies.TryGetValue(p.MediaId, out var m))
+                cards.Add(new WideCardInfo(LibraryItemKind.Movie, m.Id, null, m.Title, DisplayText.TimeLeft(p.PositionMs, p.DurationMs),
+                                           m.Image, progress, !m.IsAvailable));
+            else if (p.Kind == MediaKind.Episode && episodes.TryGetValue(p.MediaId, out var e))
+                cards.Add(e with { Progress = progress });
+            if (cards.Count == RowSize) break;
+        }
+        return cards;
+    }
+
+    /// <summary>Episode cards: show title on top, "S01E02 · Pilot" below, the still or else the show's backdrop.</summary>
+    private static async Task<List<WideCardInfo>> EpisodeCardsAsync(LayoverDbContext db, IQueryable<Episode> query, CancellationToken ct)
+    {
+        var rows = await query
+            .Select(e => new { e.Id, e.SeriesId, e.SeasonNumber, e.EpisodeNumber, e.EpisodeNumberEnd, e.Title, e.StillPath })
+            .ToListAsync(ct);
+        if (rows.Count == 0) return [];
+
+        var seriesIds = rows.Select(r => r.SeriesId).Distinct().ToList();
+        var series = await db.Series.AsNoTracking()
+            .Where(s => seriesIds.Contains(s.Id))
+            .Select(s => new { s.Id, s.Title, Image = s.BackdropPath ?? s.PosterPath, s.LibraryFolder.IsAvailable })
+            .ToDictionaryAsync(s => s.Id, ct);
+        var states = await StatesAsync(db, MediaKind.Episode, ct);
+
+        return rows.Where(r => series.ContainsKey(r.SeriesId)).Select(r =>
+        {
+            var s = series[r.SeriesId];
+            var code = DisplayText.EpisodeCode(r.SeasonNumber, r.EpisodeNumber, r.EpisodeNumberEnd);
+            return new WideCardInfo(LibraryItemKind.Episode, r.Id, r.SeriesId, s.Title, DisplayText.JoinParts(code, r.Title),
+                                    r.StillPath ?? s.Image, states.GetValueOrDefault(r.Id)?.Progress ?? 0, !s.IsAvailable);
+        }).ToList();
+    }
+
+    // ------------------------------------------------------------------ detail pages
+
+    public async Task<MovieDetailInfo?> GetMovieAsync(int id, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var m = await db.Movies.AsNoTracking().Include(x => x.LibraryFolder).FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (m is null) return null;
+
+        var state = (await StatesAsync(db, MediaKind.Movie, ct, id)).GetValueOrDefault(id);
+        return new MovieDetailInfo(
+            m.Id, m.Title, m.OriginalTitle, m.Year, m.Overview, m.Tagline, m.RuntimeMinutes, m.Genres, m.CommunityRating,
+            m.ContentRating, m.PosterPath, m.BackdropPath, m.FilePath, m.FileSize, m.MetadataStatus,
+            !m.LibraryFolder.IsAvailable, m.IsMissing, state?.IsWatched ?? false, state?.Progress ?? 0, state?.PositionMs ?? 0,
+            m.VideoInfo, m.AudioInfo);
+    }
+
+    public async Task<SeriesDetailInfo?> GetSeriesAsync(int id, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var s = await db.Series.AsNoTracking()
+            .Include(x => x.LibraryFolder)
+            .Include(x => x.Seasons).ThenInclude(x => x.Episodes)
+            .AsSplitQuery()
+            .FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (s is null) return null;
+
+        var episodeIds = s.Seasons.SelectMany(x => x.Episodes).Select(e => e.Id).ToList();
+        var states = await StatesAsync(db, MediaKind.Episode, ct, episodeIds);
+
+        var seasons = s.Seasons
+            .OrderBy(x => x.SeasonNumber == 0 ? int.MaxValue : x.SeasonNumber)   // Specials last, like most players
+            .Select(season => new SeasonInfo(
+                season.Id, season.SeasonNumber,
+                season.Name ?? DisplayText.SeasonName(season.SeasonNumber),
+                season.PosterPath,
+                season.Episodes.Where(e => !e.IsMissing).OrderBy(e => e.EpisodeNumber).Select(e =>
+                {
+                    var st = states.GetValueOrDefault(e.Id);
+                    return new EpisodeInfo(e.Id, e.SeasonNumber, e.EpisodeNumber, e.EpisodeNumberEnd,
+                                           e.Title, e.Overview, e.AirDate, e.RuntimeMinutes,
+                                           e.StillPath, e.FilePath, st?.IsWatched ?? false, st?.Progress ?? 0);
+                }).ToList()))
+            .Where(season => season.Episodes.Count > 0)
+            .ToList();
+
+        return new SeriesDetailInfo(s.Id, s.Title, s.Year, s.Overview, s.Genres, s.CommunityRating, s.ContentRating,
+                                    s.PosterPath, s.BackdropPath, s.FolderPath, s.MetadataStatus, !s.LibraryFolder.IsAvailable, seasons);
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private sealed record MovieRow(int Id, string Title, string SortTitle, int? Year, string? PosterPath, double? Rating,
+                                   DateTime DateAddedUtc, bool IsAvailable);
+
+    private static IQueryable<MovieRow> MovieCards(IQueryable<Movie> query) =>
+        query.Select(m => new MovieRow(m.Id, m.Title, m.SortTitle, m.Year, m.PosterPath, m.CommunityRating, m.DateAddedUtc, m.LibraryFolder.IsAvailable));
+
+    private static PosterCardInfo WithState(MovieRow m, Dictionary<int, State> states)
+    {
+        var st = states.GetValueOrDefault(m.Id);
+        return new PosterCardInfo(LibraryItemKind.Movie, m.Id, m.Title, m.SortTitle, m.Year, m.PosterPath, m.Rating,
+                                  m.DateAddedUtc, !m.IsAvailable, st?.IsWatched ?? false, st?.Progress ?? 0, 0);
+    }
+
+    private static Task<Dictionary<int, State>> StatesAsync(LayoverDbContext db, MediaKind kind, CancellationToken ct, int onlyId) =>
+        StatesAsync(db, kind, ct, [onlyId]);
+
+    private static async Task<Dictionary<int, State>> StatesAsync(LayoverDbContext db, MediaKind kind, CancellationToken ct,
+                                                                  IReadOnlyCollection<int>? onlyIds = null)
+    {
+        var query = db.PlaybackStates.AsNoTracking().Where(p => p.Kind == kind);
+        if (onlyIds is not null) query = query.Where(p => onlyIds.Contains(p.MediaId));
+        return await query.ToDictionaryAsync(p => p.MediaId, p => new State(p.PositionMs, p.DurationMs, p.IsWatched), ct);
+    }
+}

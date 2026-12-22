@@ -1,0 +1,35 @@
+<UserControl x:Class="Layover.App.Controls.PosterRow"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Name="Root">
+    <!-- A titled horizontal row of cards with arrow buttons. Its DataContext stays the page's, so card
+         commands (DataContext.OpenCommand on the ItemsControl) reach the page view model. -->
+    <Grid Margin="0,0,0,24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Text="{Binding Title, ElementName=Root}" Style="{StaticResource SectionTitle}" Margin="8,0,0,4"/>
+
+        <Grid Grid.Row="1" x:Name="RowArea" Background="Transparent">
+            <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                          Focusable="False" ScrollChanged="OnScrollChanged" PreviewMouseWheel="OnPreviewMouseWheel">
+                <ItemsControl ItemsSource="{Binding ItemsSource, ElementName=Root}"
+                              ItemTemplate="{Binding ItemTemplate, ElementName=Root}" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <!-- Arrows show on hover, and only when there is more to scroll to that side -->
+            <Button x:Name="LeftArrow" Style="{StaticResource RowArrowButton}" HorizontalAlignment="Left"
+                    Content="&#xE76B;" Click="OnLeftClick" AutomationProperties.Name="Scroll left"/>
+            <Button x:Name="RightArrow" Style="{StaticResource RowArrowButton}" HorizontalAlignment="Right"
+                    Content="&#xE76C;" Click="OnRightClick" AutomationProperties.Name="Scroll right"/>
+        </Grid>
+    </Grid>
+</UserControl>

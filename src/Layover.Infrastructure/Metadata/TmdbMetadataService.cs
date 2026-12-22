@@ -128,6 +128,19 @@ public sealed class TmdbMetadataService : IMetadataService
             throw new InvalidOperationException($"TMDB has no {(kind == LibraryKind.Movies ? "movie" : "show")} with id {tmdbId}.");
     }
 
+    public async Task<bool> RefreshAsync(LibraryKind kind, int itemId, CancellationToken ct = default)
+    {
+        if (!_api.IsConfigured)
+            throw new InvalidOperationException("There is no TMDB API key, so details can't be fetched.");
+        if (!await _api.TestConnectionAsync(ct))
+            throw new InvalidOperationException("TMDB can't be reached right now. Try again when you're online.");
+
+        var outcome = kind == LibraryKind.Movies
+            ? await UpdateMovieAsync(itemId, null, ct)
+            : (await UpdateSeriesAsync(itemId, null, episodesOnly: false, ct)).Outcome;
+        return outcome != Outcome.NotFound;
+    }
+
     public Task<bool> TestConnectionAsync(CancellationToken ct = default) => _api.TestConnectionAsync(ct);
 
     // ------------------------------------------------------------------ work list

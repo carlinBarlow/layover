@@ -1,0 +1,100 @@
+<UserControl x:Class="Layover.App.Views.MovieDetailView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Layover.App.Controls">
+    <Grid>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+            <Grid>
+                <!-- Backdrop, fading into the page -->
+                <Grid Style="{StaticResource DetailBackdropArea}">
+                    <Image Style="{StaticResource DetailBackdrop}"
+                           controls:ImageLoader.Path="{Binding BackdropPath}" controls:ImageLoader.DecodeWidth="1600"/>
+                    <Rectangle Fill="{StaticResource DetailReadabilityBrush}"/>
+                </Grid>
+
+                <Grid Margin="56,120,56,48" MaxWidth="1300" HorizontalAlignment="Left">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Poster -->
+                    <Border Style="{StaticResource DetailPosterFrame}">
+                        <Grid>
+                            <Grid.Clip>
+                                <RectangleGeometry Rect="0,0,220,330" RadiusX="10" RadiusY="10"/>
+                            </Grid.Clip>
+                            <TextBlock Text="&#xE8B2;" Style="{StaticResource IconText}" FontSize="48"
+                                       Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Image controls:ImageLoader.Path="{Binding PosterPath}" controls:ImageLoader.DecodeWidth="440" Stretch="UniformToFill"/>
+                            <ProgressBar Style="{StaticResource CardProgress}" Value="{Binding Progress, Mode=OneWay}"
+                                         Visibility="{Binding Progress, Converter={StaticResource ProgressToVisibility}}"/>
+                        </Grid>
+                    </Border>
+
+                    <!-- Details -->
+                    <StackPanel Grid.Column="1" Margin="40,24,0,0">
+                        <TextBlock Text="{Binding Title}" FontSize="40" FontWeight="SemiBold" TextWrapping="Wrap"
+                                   Foreground="{StaticResource TextPrimaryBrush}"/>
+                        <TextBlock Text="{Binding OriginalTitle}" Style="{StaticResource MetaText}" FontSize="15" Margin="0,2,0,0"
+                                   Visibility="{Binding OriginalTitle, Converter={StaticResource NotEmptyToVisibility}}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <TextBlock Text="{Binding MetaLine}" Style="{StaticResource MetaText}" FontSize="15"/>
+                            <Border Background="{StaticResource WatchedBrush}" CornerRadius="10" Padding="8,2" Margin="12,0,0,0"
+                                    VerticalAlignment="Center"
+                                    Visibility="{Binding IsWatched, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="Watched" FontSize="12" FontWeight="SemiBold" Foreground="White"/>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="{Binding Genres}" Style="{StaticResource MetaText}" FontSize="14" Margin="0,4,0,0"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   Visibility="{Binding Genres, Converter={StaticResource NotEmptyToVisibility}}"/>
+
+                        <TextBlock Text="{Binding AvailabilityNote}" Style="{StaticResource NoteText}" Foreground="{StaticResource DangerBrush}"/>
+                        <TextBlock Text="{Binding StatusNote}" Style="{StaticResource NoteText}"/>
+
+                        <!-- Actions -->
+                        <StackPanel Orientation="Horizontal" Margin="0,24,0,0">
+                            <Button Style="{StaticResource PrimaryButton}" Command="{Binding PlayCommand}" Padding="28,11"
+                                    ToolTip="Playback arrives with the player in the next update" ToolTipService.ShowOnDisabled="True">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE768;" Style="{StaticResource IconText}" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <TextBlock Text="{Binding PlayText}"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource IconButton}" Content="&#xE712;" Margin="12,0,0,0" Width="44" Height="44"
+                                    Background="{StaticResource SurfaceRaisedBrush}" ToolTip="More"
+                                    AutomationProperties.Name="More actions" controls:DropDownMenu.IsEnabled="True">
+                                <Button.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Fix match…" Icon="&#xE721;" Command="{Binding FixMatchCommand}"/>
+                                        <MenuItem Header="Refresh details" Icon="&#xE72C;" Command="{Binding RefreshMetadataCommand}"/>
+                                        <MenuItem Header="Show in folder" Icon="&#xE838;" Command="{Binding ShowInFolderCommand}"/>
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
+                            <TextBlock Text="Fetching details…" Style="{StaticResource MetaText}" VerticalAlignment="Center" Margin="16,0,0,0"
+                                       Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}"/>
+                        </StackPanel>
+
+                        <TextBlock Text="{Binding Tagline}" FontStyle="Italic" FontSize="17" Margin="0,28,0,0" TextWrapping="Wrap"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Visibility="{Binding Tagline, Converter={StaticResource NotEmptyToVisibility}}"/>
+                        <TextBlock Text="{Binding Overview}" Style="{StaticResource BodyText}" FontSize="16" LineHeight="26"
+                                   MaxWidth="760" HorizontalAlignment="Left" Margin="0,12,0,0"
+                                   Visibility="{Binding Overview, Converter={StaticResource NotEmptyToVisibility}}"/>
+
+                        <TextBlock Text="{Binding FileLine}" Style="{StaticResource CaptionText}" Margin="0,28,0,0"/>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </ScrollViewer>
+
+        <controls:EmptyState Background="{StaticResource BgBrush}" Glyph="&#xE7BA;" Title="This movie is no longer in your library"
+                             Message="Its library folder was removed." Visibility="{Binding IsGone, Converter={StaticResource BoolToVisibility}}"/>
+
+        <Button Style="{StaticResource IconButton}" Content="&#xE72B;" HorizontalAlignment="Left" VerticalAlignment="Top"
+                Margin="16,20,0,0" Background="#99171A21" ToolTip="Back (Alt+Left)" AutomationProperties.Name="Back"
+                Command="{Binding DataContext.GoBackCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+    </Grid>
+</UserControl>

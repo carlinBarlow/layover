@@ -17,6 +17,13 @@ public interface IMetadataService
     /// <summary>Applies a hand picked match to a Movie (Movies) or Series (TvShows) and marks it Manual.</summary>
     Task ApplyMatchAsync(LibraryKind kind, int itemId, int tmdbId, CancellationToken ct = default);
 
+    /// <summary>
+    /// Fetches details again for one movie or show (its known TMDB id, or a fresh search if it has none) and keeps
+    /// a Manual match Manual. Returns false if TMDB still has no match. Throws <see cref="InvalidOperationException"/>
+    /// with a message for the user when TMDB can't be reached.
+    /// </summary>
+    Task<bool> RefreshAsync(LibraryKind kind, int itemId, CancellationToken ct = default);
+
     /// <summary>True when TMDB is reachable and the API key is accepted.</summary>
     Task<bool> TestConnectionAsync(CancellationToken ct = default);
 }

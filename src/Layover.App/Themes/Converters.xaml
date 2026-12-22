@@ -1,0 +1,13 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:converters="clr-namespace:Layover.App.Converters">
+
+    <!-- Shared converters. Merged before the styles and templates that use them. -->
+
+    <converters:EqualsConverter x:Key="EqualsConverter"/>
+    <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
+    <converters:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibility"/>
+    <converters:NotEmptyToVisibilityConverter x:Key="NotEmptyToVisibility"/>
+    <converters:ProgressToVisibilityConverter x:Key="ProgressToVisibility"/>
+
+</ResourceDictionary>

@@ -6,8 +6,10 @@
     <!-- Maps each page view model to its view. The shell's ContentControl picks these automatically. -->
 
     <DataTemplate DataType="{x:Type vm:HomeViewModel}"><views:HomeView/></DataTemplate>
-    <DataTemplate DataType="{x:Type vm:MoviesViewModel}"><views:MoviesView/></DataTemplate>
-    <DataTemplate DataType="{x:Type vm:TvShowsViewModel}"><views:TvShowsView/></DataTemplate>
+    <DataTemplate DataType="{x:Type vm:MoviesViewModel}"><views:LibraryGridView/></DataTemplate>
+    <DataTemplate DataType="{x:Type vm:TvShowsViewModel}"><views:LibraryGridView/></DataTemplate>
+    <DataTemplate DataType="{x:Type vm:MovieDetailViewModel}"><views:MovieDetailView/></DataTemplate>
+    <DataTemplate DataType="{x:Type vm:SeriesDetailViewModel}"><views:SeriesDetailView/></DataTemplate>
     <DataTemplate DataType="{x:Type vm:SettingsViewModel}"><views:SettingsView/></DataTemplate>
 
 </ResourceDictionary>

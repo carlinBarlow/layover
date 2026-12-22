@@ -1,8 +1,18 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+using Layover.App.Navigation;
+using Layover.App.ViewModels.Items;
+using Layover.Core.Services;
 
 namespace Layover.App.ViewModels;
 
-/// <summary>TV Shows poster grid (Phase 8). Shows an empty state until then.</summary>
-public partial class TvShowsViewModel : ObservableObject
+public sealed class TvShowsViewModel(INavigationService navigation, ILibraryReader reader) : LibraryGridViewModel(navigation)
 {
+    public override string PageTitle => "TV Shows";
+    public override string FilterPlaceholder => "Search shows";
+    public override string EmptyGlyph => "\uE7F4";
+    public override string EmptyTitle => "No TV shows yet";
+    public override string EmptyMessage => "Add a TV Shows folder in Settings. Each show needs its own folder, with episodes named like S01E01.";
+    protected override string ItemNoun => "show";
+
+    protected override Task<IReadOnlyList<PosterCardInfo>> LoadAsync() => reader.GetShowsAsync();
+    protected override Task OpenAsync(PosterItemViewModel item) => Navigation.NavigateToAsync<SeriesDetailViewModel>(item.Id);
 }

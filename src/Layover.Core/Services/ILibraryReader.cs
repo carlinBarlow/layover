@@ -1,0 +1,59 @@
+using Layover.Core.Models;
+
+namespace Layover.Core.Services;
+
+/// <summary>
+/// Read only queries behind the browsing pages. Returns flat records with watch progress already joined in,
+/// so pages never touch EF entities. Missing files are left out; items on an unplugged drive are kept and flagged.
+/// </summary>
+public interface ILibraryReader
+{
+    Task<IReadOnlyList<PosterCardInfo>> GetMoviesAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<PosterCardInfo>> GetShowsAsync(CancellationToken ct = default);
+    Task<HomeInfo> GetHomeAsync(CancellationToken ct = default);
+
+    /// <summary>Null if the movie no longer exists (removed with its library).</summary>
+    Task<MovieDetailInfo?> GetMovieAsync(int id, CancellationToken ct = default);
+
+    /// <summary>Null if the show no longer exists.</summary>
+    Task<SeriesDetailInfo?> GetSeriesAsync(int id, CancellationToken ct = default);
+}
+
+public enum LibraryItemKind { Movie, Series, Episode }
+
+/// <summary>A portrait card in a grid or row.</summary>
+/// <param name="EpisodeCount">Episodes on disk, for shows; 0 for movies.</param>
+public record PosterCardInfo(
+    LibraryItemKind Kind, int Id, string Title, string SortTitle, int? Year, string? PosterPath, double? Rating,
+    DateTime DateAddedUtc, bool IsUnavailable, bool IsWatched, double Progress, int EpisodeCount);
+
+/// <summary>A 16:9 card: Continue Watching and Recently Added Episodes.</summary>
+/// <param name="Id">Movie or episode id.</param>
+/// <param name="SeriesId">The episode's show, so a click can open it.</param>
+public record WideCardInfo(
+    LibraryItemKind Kind, int Id, int? SeriesId, string Title, string Subtitle, string? ImagePath,
+    double Progress, bool IsUnavailable);
+
+/// <param name="HasLibraries">False on first launch, before any folder is added.</param>
+public record HomeInfo(
+    bool HasLibraries, IReadOnlyList<WideCardInfo> ContinueWatching, IReadOnlyList<PosterCardInfo> RecentMovies,
+    IReadOnlyList<WideCardInfo> RecentEpisodes);
+
+public record MovieDetailInfo(
+    int Id, string Title, string? OriginalTitle, int? Year, string? Overview, string? Tagline, int? RuntimeMinutes,
+    string? Genres, double? Rating, string? ContentRating, string? PosterPath, string? BackdropPath,
+    string FilePath, long FileSize, MetadataStatus Status, bool IsUnavailable, bool IsMissing,
+    bool IsWatched, double Progress, long PositionMs, string? VideoInfo, string? AudioInfo);
+
+public record SeriesDetailInfo(
+    int Id, string Title, int? Year, string? Overview, string? Genres, double? Rating, string? ContentRating,
+    string? PosterPath, string? BackdropPath, string FolderPath, MetadataStatus Status, bool IsUnavailable,
+    IReadOnlyList<SeasonInfo> Seasons);
+
+/// <param name="Name">"Season 1", "Specials" for season 0, or TMDB's name.</param>
+public record SeasonInfo(int Id, int SeasonNumber, string Name, string? PosterPath, IReadOnlyList<EpisodeInfo> Episodes);
+
+/// <param name="Title">TMDB's title; null before metadata arrives (the page shows "Episode 3" instead).</param>
+public record EpisodeInfo(
+    int Id, int SeasonNumber, int EpisodeNumber, int? EpisodeNumberEnd, string? Title, string? Overview,
+    DateOnly? AirDate, int? RuntimeMinutes, string? StillPath, string FilePath, bool IsWatched, double Progress);

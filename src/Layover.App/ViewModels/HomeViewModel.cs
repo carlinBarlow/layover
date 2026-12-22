@@ -1,8 +1,76 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
+using Layover.App.Messages;
+using Layover.App.Navigation;
+using Layover.App.ViewModels.Items;
+using Layover.Core.Services;
 
 namespace Layover.App.ViewModels;
 
-/// <summary>Home: Continue Watching and Recently Added rows (Phase 8). Shows an empty state until then.</summary>
-public partial class HomeViewModel : ObservableObject
+/// <summary>Home: Continue Watching, Recently Added Movies and Recently Added Episodes. Empty rows are hidden.</summary>
+public partial class HomeViewModel : ObservableObject, INavigationAware
 {
+    private readonly ILibraryReader _reader;
+    private readonly INavigationService _navigation;
+
+    public HomeViewModel(ILibraryReader reader, INavigationService navigation)
+    {
+        _reader = reader;
+        _navigation = navigation;
+        WeakReferenceMessenger.Default.Register<HomeViewModel, LibraryChangedMessage>(this, static (vm, msg) => { _ = vm.LoadAsync(); });
+    }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasContinueWatching))]
+    private IReadOnlyList<WideItemViewModel> _continueWatching = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRecentMovies))]
+    private IReadOnlyList<PosterItemViewModel> _recentMovies = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRecentEpisodes))]
+    private IReadOnlyList<WideItemViewModel> _recentEpisodes = [];
+
+    /// <summary>Nothing set up yet (no library folders): show the getting started message.</summary>
+    [ObservableProperty]
+    private bool _showGetStarted;
+
+    /// <summary>Folders are added but nothing is in them (or the first scan is still running).</summary>
+    [ObservableProperty]
+    private bool _showNothingYet;
+
+    [ObservableProperty]
+    private bool _showRows;
+
+    public bool HasContinueWatching => ContinueWatching.Count > 0;
+    public bool HasRecentMovies => RecentMovies.Count > 0;
+    public bool HasRecentEpisodes => RecentEpisodes.Count > 0;
+
+    public Task OnNavigatedToAsync(object? parameter) => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var home = await _reader.GetHomeAsync();
+        ContinueWatching = home.ContinueWatching.Select(c => new WideItemViewModel(c)).ToList();
+        RecentMovies = home.RecentMovies.Select(c => new PosterItemViewModel(c)).ToList();
+        RecentEpisodes = home.RecentEpisodes.Select(c => new WideItemViewModel(c)).ToList();
+
+        var anything = HasContinueWatching || HasRecentMovies || HasRecentEpisodes;
+        ShowGetStarted = !home.HasLibraries;
+        ShowNothingYet = home.HasLibraries && !anything;
+        ShowRows = anything;
+    }
+
+    /// <summary>Movies open their page; episodes open their show (playing them directly comes with the player).</summary>
+    [RelayCommand]
+    private Task Open(object? item) => item switch
+    {
+        PosterItemViewModel { Kind: LibraryItemKind.Movie } p => _navigation.NavigateToAsync<MovieDetailViewModel>(p.Id),
+        PosterItemViewModel { Kind: LibraryItemKind.Series } p => _navigation.NavigateToAsync<SeriesDetailViewModel>(p.Id),
+        WideItemViewModel { Info.Kind: LibraryItemKind.Movie } w => _navigation.NavigateToAsync<MovieDetailViewModel>(w.Info.Id),
+        WideItemViewModel { Info.SeriesId: { } seriesId } => _navigation.NavigateToAsync<SeriesDetailViewModel>(seriesId),
+        _ => Task.CompletedTask,
+    };
 }

@@ -1,0 +1,60 @@
+<UserControl x:Class="Layover.App.Views.LibraryGridView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Layover.App.Controls"
+             xmlns:wpftk="clr-namespace:WpfToolkit.Controls;assembly=VirtualizingWrapPanel">
+    <!-- Shared by Movies and TV Shows (see LibraryGridViewModel). The right margin is 0 so the grid's
+         scrollbar sits at the window edge. -->
+    <Grid Margin="40,32,0,0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Orientation="Horizontal">
+            <TextBlock Text="{Binding PageTitle}" Style="{StaticResource PageTitle}" Margin="0,0,16,16"/>
+            <TextBlock Text="{Binding CountText}" Style="{StaticResource MetaText}" FontSize="15" Margin="0,14,0,0"/>
+        </StackPanel>
+
+        <!-- Filter and sort (left aligned: the scan pill lives top right) -->
+        <WrapPanel Grid.Row="1" Margin="0,0,40,12"
+                   Visibility="{Binding ShowGrid, Converter={StaticResource BoolToVisibility}}">
+            <TextBox Style="{StaticResource SearchBox}" Width="300" Margin="0,0,20,8" VerticalAlignment="Top"
+                     Tag="{Binding FilterPlaceholder}" AutomationProperties.Name="{Binding FilterPlaceholder}"
+                     Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged, Delay=150}">
+                <TextBox.InputBindings>
+                    <KeyBinding Key="Escape" Command="{Binding ClearFilterCommand}"/>
+                </TextBox.InputBindings>
+            </TextBox>
+            <ListBox Style="{StaticResource ChipList}" VerticalAlignment="Center" Margin="0,2,0,0"
+                     ItemsSource="{Binding SortOptions}" SelectedItem="{Binding Sort}"
+                     AutomationProperties.Name="Sort by"/>
+        </WrapPanel>
+
+        <!-- The grid. VirtualizingWrapPanel only creates the cards on screen, so thousands of items stay smooth. -->
+        <ListBox Grid.Row="2" Style="{StaticResource BareListBox}" Margin="-8,0,0,0" Padding="0,0,24,24"
+                 ItemsSource="{Binding ItemsView}" ItemTemplate="{StaticResource PosterCardTemplate}"
+                 VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                 VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLengthUnit="Page" VirtualizingPanel.CacheLength="1"
+                 Visibility="{Binding ShowGrid, Converter={StaticResource BoolToVisibility}}">
+            <ListBox.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <wpftk:VirtualizingWrapPanel SpacingMode="None" StretchItems="False"/>
+                </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+        </ListBox>
+
+        <controls:EmptyState Grid.Row="2" Margin="0,0,40,40"
+                             Visibility="{Binding ShowEmptyLibrary, Converter={StaticResource BoolToVisibility}}"
+                             Glyph="{Binding EmptyGlyph}" Title="{Binding EmptyTitle}" Message="{Binding EmptyMessage}"
+                             ActionText="Open Settings"
+                             ActionCommand="{Binding DataContext.GoSettingsCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+
+        <controls:EmptyState Grid.Row="2" Margin="0,0,40,40"
+                             Visibility="{Binding ShowNoMatches, Converter={StaticResource BoolToVisibility}}"
+                             Glyph="&#xE721;" Title="Nothing matches your search"
+                             Message="Check the spelling, or clear the search to see everything."
+                             ActionText="Clear search" ActionCommand="{Binding ClearFilterCommand}"/>
+    </Grid>
+</UserControl>

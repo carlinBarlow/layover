@@ -21,6 +21,9 @@ public static class AppServiceCollectionExtensions
         services.AddTransient<MoviesViewModel>();
         services.AddTransient<TvShowsViewModel>();
         services.AddTransient<SettingsViewModel>();
+        services.AddTransient<MovieDetailViewModel>();
+        services.AddTransient<SeriesDetailViewModel>();
+        services.AddTransient<FixMatchViewModel>();
 
         // LibVLC and the player are registered in Phase 9
         return services;

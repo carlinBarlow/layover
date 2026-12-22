@@ -1,8 +1,18 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+using Layover.App.Navigation;
+using Layover.App.ViewModels.Items;
+using Layover.Core.Services;
 
 namespace Layover.App.ViewModels;
 
-/// <summary>Movies poster grid (Phase 8). Shows an empty state until then.</summary>
-public partial class MoviesViewModel : ObservableObject
+public sealed class MoviesViewModel(INavigationService navigation, ILibraryReader reader) : LibraryGridViewModel(navigation)
 {
+    public override string PageTitle => "Movies";
+    public override string FilterPlaceholder => "Search movies";
+    public override string EmptyGlyph => "\uE8B2";
+    public override string EmptyTitle => "No movies yet";
+    public override string EmptyMessage => "Add a Movies folder in Settings and Layover will list everything inside it.";
+    protected override string ItemNoun => "movie";
+
+    protected override Task<IReadOnlyList<PosterCardInfo>> LoadAsync() => reader.GetMoviesAsync();
+    protected override Task OpenAsync(PosterItemViewModel item) => Navigation.NavigateToAsync<MovieDetailViewModel>(item.Id);
 }

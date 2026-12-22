@@ -1,6 +1,7 @@
 using Layover.Core;
 using Layover.Core.Services;
 using Layover.Infrastructure.Data;
+using Layover.Infrastructure.Library;
 using Layover.Infrastructure.Metadata;
 using Layover.Infrastructure.Scanning;
 using Layover.Infrastructure.Settings;
@@ -23,6 +24,7 @@ public static class InfrastructureServiceCollectionExtensions
         // One shared scanner, so a scan started anywhere is visible everywhere
         services.AddSingleton<ILibraryScanner, LibraryScanner>();
         services.AddSingleton<ILibraryFolderService, LibraryFolderService>();
+        services.AddSingleton<ILibraryReader, LibraryReader>();
 
         // TMDB metadata and the offline image cache
         services.AddHttpClient(ImageCache.HttpClientName, c =>
