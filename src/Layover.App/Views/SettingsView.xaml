@@ -5,10 +5,87 @@
         <StackPanel Margin="40,32" MaxWidth="820" HorizontalAlignment="Left">
             <TextBlock Text="Settings" Style="{StaticResource PageTitle}"/>
 
-            <!-- Libraries: filled in Phase 6 -->
+            <!-- Libraries -->
             <TextBlock Text="Libraries" Style="{StaticResource SectionTitle}"/>
-            <Border Style="{StaticResource Card}">
-                <TextBlock Text="No library folders added yet." Style="{StaticResource MetaText}" FontSize="14"/>
+            <Border Style="{StaticResource Card}" Padding="0">
+                <StackPanel>
+                    <ItemsControl ItemsSource="{Binding Folders}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="20,14">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <TextBlock Text="{Binding Glyph}" Style="{StaticResource IconText}" FontSize="20"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   VerticalAlignment="Center" Margin="0,0,16,0"/>
+
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Path}" Style="{StaticResource BodyText}"
+                                                       TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding Path}"/>
+                                            <TextBlock Text="{Binding Details}" Style="{StaticResource MetaText}" Margin="0,3,0,0"/>
+                                        </StackPanel>
+
+                                        <Border Grid.Column="2" Margin="16,0,0,0" Padding="10,4" CornerRadius="10"
+                                                Background="#33EF4444" VerticalAlignment="Center"
+                                                Visibility="{Binding IsUnavailable, Converter={StaticResource BoolToVisibility}}">
+                                            <TextBlock Text="Not connected" FontSize="12" Foreground="{StaticResource DangerBrush}"/>
+                                        </Border>
+
+                                        <Button Grid.Column="3" Style="{StaticResource IconButton}" Content="&#xE74D;"
+                                                Margin="12,0,0,0" ToolTip="Remove from library"
+                                                AutomationProperties.Name="Remove library folder"
+                                                Command="{Binding DataContext.RemoveFolderCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding}"/>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Text="No library folders yet. Add the folders where your movies and TV shows are saved."
+                               FontSize="14" Margin="20,18,20,4">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource MetaText}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasFolders}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+
+                    <WrapPanel Margin="20,16,20,20">
+                        <Button Style="{StaticResource GhostButton}" Command="{Binding AddMoviesFolderCommand}" Margin="0,0,8,8"
+                                AutomationProperties.Name="Add Movies folder">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE710;" Style="{StaticResource IconText}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock Text="Add Movies folder"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource GhostButton}" Command="{Binding AddTvFolderCommand}" Margin="0,0,8,8"
+                                AutomationProperties.Name="Add TV Shows folder">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE710;" Style="{StaticResource IconText}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock Text="Add TV Shows folder"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource PrimaryButton}" Command="{Binding ScanNowCommand}" Margin="0,0,8,8"
+                                Padding="16,8" IsEnabled="{Binding HasFolders}" AutomationProperties.Name="Scan now">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE72C;" Style="{StaticResource IconText}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock Text="Scan now"/>
+                            </StackPanel>
+                        </Button>
+                    </WrapPanel>
+                </StackPanel>
             </Border>
 
             <!-- Metadata -->

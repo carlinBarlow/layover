@@ -1,4 +1,5 @@
 using Layover.App.Navigation;
+using Layover.App.Services;
 using Layover.App.ViewModels;
 using Layover.App.Views;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,6 +11,7 @@ public static class AppServiceCollectionExtensions
     public static IServiceCollection AddLayoverApp(this IServiceCollection services)
     {
         services.AddSingleton<INavigationService, NavigationService>();
+        services.AddSingleton<IDialogService, DialogService>();
 
         services.AddSingleton<ShellViewModel>();
         services.AddSingleton<ShellWindow>();

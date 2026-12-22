@@ -66,5 +66,45 @@
                 </EventTrigger>
             </ContentControl.Triggers>
         </ContentControl>
+
+        <!-- Scan status pill, top right over the page. Spins while scanning, shows a tick when done. -->
+        <Border Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,28,32,0"
+                Background="{StaticResource SurfaceRaisedBrush}" CornerRadius="16" Padding="14,8"
+                Visibility="{Binding IsScanStatusVisible, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="&#xE895;" Style="{StaticResource IconText}" FontSize="14" VerticalAlignment="Center"
+                           Foreground="{StaticResource AccentBrush}" RenderTransformOrigin="0.5,0.5"
+                           Visibility="{Binding IsScanning, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock.RenderTransform>
+                        <RotateTransform/>
+                    </TextBlock.RenderTransform>
+                    <TextBlock.Triggers>
+                        <EventTrigger RoutedEvent="Loaded">
+                            <BeginStoryboard>
+                                <Storyboard RepeatBehavior="Forever">
+                                    <DoubleAnimation Storyboard.TargetProperty="RenderTransform.Angle"
+                                                     From="0" To="360" Duration="0:0:1.2"/>
+                                </Storyboard>
+                            </BeginStoryboard>
+                        </EventTrigger>
+                    </TextBlock.Triggers>
+                </TextBlock>
+                <TextBlock Text="&#xE73E;" FontSize="14" VerticalAlignment="Center"
+                           Foreground="{StaticResource WatchedBrush}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource IconText}">
+                            <Setter Property="Visibility" Value="Visible"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsScanning}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <TextBlock Text="{Binding ScanStatusText}" Style="{StaticResource MetaText}" FontSize="13"
+                           VerticalAlignment="Center" Margin="8,0,0,0"/>
+            </StackPanel>
+        </Border>
     </Grid>
 </Window>

@@ -1,6 +1,7 @@
 using Layover.Core;
 using Layover.Core.Services;
 using Layover.Infrastructure.Data;
+using Layover.Infrastructure.Scanning;
 using Layover.Infrastructure.Settings;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,8 +19,12 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.AddSingleton<ISettingsService>(_ => new JsonSettingsService());
 
+        // One shared scanner, so a scan started anywhere is visible everywhere
+        services.AddSingleton<ILibraryScanner, LibraryScanner>();
+        services.AddSingleton<ILibraryFolderService, LibraryFolderService>();
+
         // Registered in later phases as they are built:
-        //   ILibraryScanner (6), IMetadataService + IImageCache (7), IPlaybackStateService (10)
+        //   IMetadataService + IImageCache (7), IPlaybackStateService (10)
         return services;
     }
 }
