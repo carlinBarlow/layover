@@ -12,6 +12,9 @@
                 <controls:PosterRow Title="Continue Watching" ItemsSource="{Binding ContinueWatching}"
                                     ItemTemplate="{StaticResource WideCardTemplate}"
                                     Visibility="{Binding HasContinueWatching, Converter={StaticResource BoolToVisibility}}"/>
+                <controls:PosterRow Title="Next Up" ItemsSource="{Binding NextUp}"
+                                    ItemTemplate="{StaticResource WideCardTemplate}"
+                                    Visibility="{Binding HasNextUp, Converter={StaticResource BoolToVisibility}}"/>
                 <controls:PosterRow Title="Recently Added Movies" ItemsSource="{Binding RecentMovies}"
                                     ItemTemplate="{StaticResource PosterCardTemplate}"
                                     Visibility="{Binding HasRecentMovies, Converter={StaticResource BoolToVisibility}}"/>

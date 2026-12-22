@@ -14,6 +14,58 @@ using Microsoft.Extensions.Logging;
 
 namespace Layover.App.Playback;
 
+/// <summary>Everything the player needs to start one movie or episode.</summary>
+/// <param name="StartMs">Where to begin: the resume point, or 0.</param>
+/// <param name="Subtitles">Subtitle files next to the video, plus the one loaded by hand last time if it still exists.</param>
+public sealed record PlaybackRequest(PlayableInfo Item, long StartMs, PlaybackState State, IReadOnlyList<SubtitleFileInfo> Subtitles);
+
+/// <summary>A request, or why there can't be one ("The file wasn't found...").</summary>
+public sealed record PlaybackPreparation(PlaybackRequest? Request, string? Error);
+
+/// <summary>Looks up an item, checks its file is there, and works out where to start. Used by the launcher and by
+/// the player itself when it moves on to the next episode.</summary>
+public interface IPlaybackPreparer
+{
+    /// <param name="fromStart">Ignore the saved position ("Start over").</param>
+    Task<PlaybackPreparation> PrepareAsync(MediaKind kind, int id, bool fromStart = false);
+}
+
+public sealed class PlaybackPreparer(ILibraryReader reader, IPlaybackStateService playback) : IPlaybackPreparer
+{
+    public async Task<PlaybackPreparation> PrepareAsync(MediaKind kind, int id, bool fromStart = false)
+    {
+        var item = await reader.GetPlayableAsync(kind, id);
+        if (item is null) return new(null, "It's no longer in your library.");
+
+        var state = await playback.GetAsync(kind, id);
+
+        // Off the UI thread: touching a disconnected or sleeping drive can take a few seconds
+        var (exists, subtitles) = await Task.Run(() => File.Exists(item.FilePath)
+            ? (true, SubtitleFiles(item.FilePath, state.ExternalSubtitlePath))
+            : (false, []));
+        if (!exists)
+        {
+            return new(null, item.IsUnavailable
+                ? "This file is on a drive that isn't connected. Plug the drive in and try again."
+                : "The file wasn't found. It may have been moved, renamed or deleted; the next library scan will catch up.");
+        }
+
+        return new(new PlaybackRequest(item, PlaybackRules.StartPosition(state, fromStart), state, subtitles), null);
+    }
+
+    /// <summary>The subtitle files next to the video, plus the one chosen last time if it lives elsewhere.</summary>
+    private static List<SubtitleFileInfo> SubtitleFiles(string videoPath, string? savedSubtitlePath)
+    {
+        var files = SubtitleFinder.FindSidecars(videoPath).ToList();
+        if (savedSubtitlePath is not null && File.Exists(savedSubtitlePath) &&
+            !files.Any(f => string.Equals(f.Path, savedSubtitlePath, StringComparison.OrdinalIgnoreCase)))
+        {
+            files.Add(SubtitleFinder.Match(videoPath, savedSubtitlePath) ?? new SubtitleFileInfo(savedSubtitlePath, null, false, false));
+        }
+        return files;
+    }
+}
+
 /// <summary>Opens movies and episodes in the player window. One player at a time.</summary>
 public interface IPlaybackLauncher
 {
@@ -26,8 +78,8 @@ public interface IPlaybackLauncher
     Task CloseAsync();
 }
 
-public sealed class PlaybackLauncher(IServiceProvider services, ILibraryReader reader, IPlaybackStateService playback,
-                                     IDialogService dialogs, ILogger<PlaybackLauncher> log) : IPlaybackLauncher
+public sealed class PlaybackLauncher(IServiceProvider services, IPlaybackPreparer preparer, IDialogService dialogs,
+                                     ILogger<PlaybackLauncher> log) : IPlaybackLauncher
 {
     private PlayerWindow? _window;
 
@@ -35,32 +87,16 @@ public sealed class PlaybackLauncher(IServiceProvider services, ILibraryReader r
 
     public async Task PlayAsync(MediaKind kind, int id, bool fromStart = false)
     {
-        var item = await reader.GetPlayableAsync(kind, id);
-        if (item is null)
+        var prepared = await preparer.PrepareAsync(kind, id, fromStart);
+        if (prepared.Request is not { } request)
         {
-            dialogs.ShowError("Can't play this", "It's no longer in your library.");
+            dialogs.ShowError("Can't play this", prepared.Error ?? "");
             return;
         }
-
-        var state = await playback.GetAsync(kind, id);
-
-        // Off the UI thread: touching a disconnected or sleeping drive can take a few seconds
-        var (exists, subtitles) = await Task.Run(() => File.Exists(item.FilePath)
-            ? (true, SubtitleFiles(item.FilePath, state.ExternalSubtitlePath))
-            : (false, []));
-        if (!exists)
-        {
-            dialogs.ShowError("Can't play this", item.IsUnavailable
-                ? "This file is on a drive that isn't connected. Plug the drive in and try again."
-                : "The file wasn't found. It may have been moved, renamed or deleted; the next library scan will catch up.");
-            return;
-        }
-
-        var start = PlaybackRules.StartPosition(state, fromStart);
 
         await CloseAsync();
         var vm = services.GetRequiredService<PlayerViewModel>();
-        vm.Load(item, start, state, subtitles);
+        vm.Load(request);
 
         var window = new PlayerWindow(vm) { Owner = Application.Current.MainWindow };
         window.Closed += (_, _) =>
@@ -75,16 +111,4 @@ public sealed class PlaybackLauncher(IServiceProvider services, ILibraryReader r
     }
 
     public Task CloseAsync() => _window?.CloseAndWaitAsync() ?? Task.CompletedTask;
-
-    /// <summary>The subtitle files next to the video, plus the one chosen last time if it lives elsewhere.</summary>
-    private static List<SubtitleFileInfo> SubtitleFiles(string videoPath, string? savedSubtitlePath)
-    {
-        var files = SubtitleFinder.FindSidecars(videoPath).ToList();
-        if (savedSubtitlePath is not null && File.Exists(savedSubtitlePath) &&
-            !files.Any(f => string.Equals(f.Path, savedSubtitlePath, StringComparison.OrdinalIgnoreCase)))
-        {
-            files.Add(SubtitleFinder.Match(videoPath, savedSubtitlePath) ?? new SubtitleFileInfo(savedSubtitlePath, null, false, false));
-        }
-        return files;
-    }
 }

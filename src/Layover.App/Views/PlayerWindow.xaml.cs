@@ -325,8 +325,27 @@ public partial class PlayerWindow : Window
         }
         if (Keyboard.Modifiers != ModifierKeys.None) return;
 
+        // The "Up next" card: Enter or Space plays now, the first Esc only stops the countdown
+        if (_vm.IsUpNextVisible)
+        {
+            if (key is Key.Enter or Key.Space)
+            {
+                e.Handled = true;
+                _vm.PlayNextEpisodeCommand.Execute(null);
+                return;
+            }
+            if (key == Key.Escape && _vm.IsUpNextCounting)
+            {
+                e.Handled = true;
+                _vm.CancelUpNextCountdown();
+                return;
+            }
+        }
+
         switch (key)
         {
+            case Key.Enter when _vm.ShowSkipIntro: _vm.SkipIntroCommand.Execute(null); break;
+            case Key.N when _vm.HasNextEpisode: _vm.PlayNextEpisodeCommand.Execute(null); break;
             case Key.Space or Key.K: _vm.TogglePlayCommand.Execute(null); break;
             case Key.Left: _vm.SkipBy(-10); break;
             case Key.Right: _vm.SkipBy(10); break;

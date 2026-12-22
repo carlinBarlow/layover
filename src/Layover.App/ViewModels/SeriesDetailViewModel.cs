@@ -78,6 +78,22 @@ public partial class SeriesDetailViewModel(ILibraryReader reader, IMetadataServi
         NotifyLibraryChanged();
     }
 
+    // ------------------------------------------------------------------ skip intro
+
+    /// <summary>"Skip Intro: 0:45 to 1:30…" once set, so the menu shows the current times.</summary>
+    public string IntroMenuText => Series is { IntroEndMs: { } end } s
+        ? $"Skip Intro: {DisplayText.Clock(s.IntroStartMs ?? 0)} to {DisplayText.Clock(end)}…"
+        : "Set Skip Intro times…";
+
+    [RelayCommand]
+    private async Task SetIntro()
+    {
+        if (Series is not { } s) return;
+        if (Dialogs.ShowIntroTimes(s.Title, s.IntroStartMs, s.IntroEndMs) is not { } times) return;
+        await playback.SetSeriesIntroAsync(s.Id, times.StartMs, times.EndMs);
+        await ReloadAsync();
+    }
+
     protected override LibraryKind Kind => LibraryKind.TvShows;
     protected override (string Title, int? Year) SearchHint => (Series?.Title ?? "", Series?.Year);
     protected override string? LocationPath => Series?.FolderPath;

@@ -56,6 +56,7 @@
                                     <Button.ContextMenu>
                                         <ContextMenu>
                                             <MenuItem Header="{Binding SeasonWatchedText}" Icon="&#xE73E;" Command="{Binding ToggleSeasonWatchedCommand}"/>
+                                            <MenuItem Header="{Binding IntroMenuText}" Icon="&#xE893;" Command="{Binding SetIntroCommand}"/>
                                             <Separator/>
                                             <MenuItem Header="Fix match…" Icon="&#xE721;" Command="{Binding FixMatchCommand}"/>
                                             <MenuItem Header="Refresh details" Icon="&#xE72C;" Command="{Binding RefreshMetadataCommand}"/>

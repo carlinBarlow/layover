@@ -9,7 +9,7 @@ using Layover.Core.Services;
 
 namespace Layover.App.ViewModels;
 
-/// <summary>Home: Continue Watching, Recently Added Movies and Recently Added Episodes. Empty rows are hidden.</summary>
+/// <summary>Home: Continue Watching, Next Up, Recently Added Movies and Recently Added Episodes. Empty rows are hidden.</summary>
 public partial class HomeViewModel : ObservableObject, INavigationAware
 {
     private readonly ILibraryReader _reader;
@@ -32,6 +32,10 @@ public partial class HomeViewModel : ObservableObject, INavigationAware
     private IReadOnlyList<WideItemViewModel> _continueWatching = [];
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNextUp))]
+    private IReadOnlyList<WideItemViewModel> _nextUp = [];
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasRecentMovies))]
     private IReadOnlyList<PosterItemViewModel> _recentMovies = [];
 
@@ -51,6 +55,7 @@ public partial class HomeViewModel : ObservableObject, INavigationAware
     private bool _showRows;
 
     public bool HasContinueWatching => ContinueWatching.Count > 0;
+    public bool HasNextUp => NextUp.Count > 0;
     public bool HasRecentMovies => RecentMovies.Count > 0;
     public bool HasRecentEpisodes => RecentEpisodes.Count > 0;
 
@@ -60,10 +65,11 @@ public partial class HomeViewModel : ObservableObject, INavigationAware
     {
         var home = await _reader.GetHomeAsync();
         ContinueWatching = home.ContinueWatching.Select(c => new WideItemViewModel(c)).ToList();
+        NextUp = home.NextUp.Select(c => new WideItemViewModel(c)).ToList();
         RecentMovies = home.RecentMovies.Select(c => new PosterItemViewModel(c)).ToList();
         RecentEpisodes = home.RecentEpisodes.Select(c => new WideItemViewModel(c)).ToList();
 
-        var anything = HasContinueWatching || HasRecentMovies || HasRecentEpisodes;
+        var anything = HasContinueWatching || HasNextUp || HasRecentMovies || HasRecentEpisodes;
         ShowGetStarted = !home.HasLibraries;
         ShowNothingYet = home.HasLibraries && !anything;
         ShowRows = anything;

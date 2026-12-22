@@ -29,6 +29,21 @@ public static class NextUp
             : new Pick(episodes[0], Resume: false, Rewatch: true);
     }
 
+    /// <summary>
+    /// The episode straight after <paramref name="episodeId"/>, for auto play: the next one in order whatever has
+    /// been watched, crossing into the next season. Specials only lead on to more specials. Null after the last one.
+    /// </summary>
+    public static EpisodeInfo? After(IEnumerable<SeasonInfo> seasons, int episodeId)
+    {
+        var all = seasons.ToList();
+        var current = all.SelectMany(s => s.Episodes).FirstOrDefault(e => e.Id == episodeId);
+        if (current is null) return null;
+
+        var episodes = Ordered(all.Where(s => (s.SeasonNumber == 0) == (current.SeasonNumber == 0)));
+        var index = episodes.FindIndex(e => e.Id == episodeId);
+        return index >= 0 && index + 1 < episodes.Count ? episodes[index + 1] : null;
+    }
+
     private static List<EpisodeInfo> Ordered(IEnumerable<SeasonInfo> seasons) =>
         seasons.OrderBy(s => s.SeasonNumber).SelectMany(s => s.Episodes.OrderBy(e => e.EpisodeNumber)).ToList();
 }

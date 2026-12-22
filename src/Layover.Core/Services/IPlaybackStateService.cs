@@ -17,4 +17,7 @@ public interface IPlaybackStateService
 
     Task SaveTrackPrefsAsync(MediaKind kind, int mediaId, int? audioTrackId, int? subtitleTrackId,
                              string? externalSubtitlePath, long subtitleDelayMs);
+
+    /// <summary>Sets a show's Skip Intro times for all its episodes; both null clears them.</summary>
+    Task SetSeriesIntroAsync(int seriesId, long? startMs, long? endMs);
 }

@@ -34,6 +34,27 @@ public static class DisplayText
         return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
     }
 
+    /// <summary>
+    /// Reads a time typed by the user: "1:30" (minutes and seconds), "1:02:03", or "95" (seconds).
+    /// False for anything else, including seconds or minutes of 60 or more after the first part.
+    /// </summary>
+    public static bool TryParseClock(string? text, out long ms)
+    {
+        ms = 0;
+        var parts = (text ?? "").Trim().Split(':');
+        if (parts.Length is < 1 or > 3 || parts.Any(p => p.Length == 0 || !p.All(char.IsAsciiDigit) || p.Length > 4)) return false;
+
+        long total = 0;
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var n = long.Parse(parts[i], CultureInfo.InvariantCulture);
+            if (i > 0 && n >= 60) return false;
+            total = total * 60 + n;
+        }
+        ms = total * 1000;
+        return true;
+    }
+
     /// <summary>"★ 7.3", or null when there is no rating.</summary>
     public static string? Rating(double? rating) =>
         rating is > 0 ? "★ " + rating.Value.ToString("0.0", CultureInfo.InvariantCulture) : null;

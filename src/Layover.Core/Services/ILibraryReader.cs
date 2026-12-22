@@ -20,11 +20,21 @@ public interface ILibraryReader
 
     /// <summary>What the player needs to open a movie or episode. Null if it no longer exists.</summary>
     Task<PlayableInfo?> GetPlayableAsync(MediaKind kind, int id, CancellationToken ct = default);
+
+    /// <summary>The episode after this one, for auto play (see <see cref="NextUp.After"/>). Null after the last one.</summary>
+    Task<UpNextInfo?> GetEpisodeAfterAsync(int episodeId, CancellationToken ct = default);
 }
 
 /// <param name="Title">The movie title, or the show title for an episode.</param>
 /// <param name="Subtitle">"S01E02 · Pilot" for an episode; null for a movie.</param>
-public record PlayableInfo(MediaKind Kind, int Id, string FilePath, string Title, string? Subtitle, bool IsUnavailable);
+/// <param name="IntroStartMs">The show's Skip Intro setting, for episodes; null when not set.</param>
+public record PlayableInfo(MediaKind Kind, int Id, string FilePath, string Title, string? Subtitle, bool IsUnavailable,
+                           long? IntroStartMs = null, long? IntroEndMs = null);
+
+/// <summary>The "Up next" card at the end of an episode.</summary>
+/// <param name="Heading">"S01E05 · Episode title".</param>
+/// <param name="ImagePath">The episode's still, else the show's backdrop.</param>
+public record UpNextInfo(int EpisodeId, string Heading, string? ImagePath);
 
 public enum LibraryItemKind { Movie, Series, Episode }
 
@@ -42,9 +52,10 @@ public record WideCardInfo(
     double Progress, bool IsUnavailable);
 
 /// <param name="HasLibraries">False on first launch, before any folder is added.</param>
+/// <param name="NextUp">For each show being watched, the next unwatched episode (shows with one in progress are in Continue Watching instead).</param>
 public record HomeInfo(
-    bool HasLibraries, IReadOnlyList<WideCardInfo> ContinueWatching, IReadOnlyList<PosterCardInfo> RecentMovies,
-    IReadOnlyList<WideCardInfo> RecentEpisodes);
+    bool HasLibraries, IReadOnlyList<WideCardInfo> ContinueWatching, IReadOnlyList<WideCardInfo> NextUp,
+    IReadOnlyList<PosterCardInfo> RecentMovies, IReadOnlyList<WideCardInfo> RecentEpisodes);
 
 public record MovieDetailInfo(
     int Id, string Title, string? OriginalTitle, int? Year, string? Overview, string? Tagline, int? RuntimeMinutes,
@@ -55,7 +66,7 @@ public record MovieDetailInfo(
 public record SeriesDetailInfo(
     int Id, string Title, int? Year, string? Overview, string? Genres, double? Rating, string? ContentRating,
     string? PosterPath, string? BackdropPath, string FolderPath, MetadataStatus Status, bool IsUnavailable,
-    IReadOnlyList<SeasonInfo> Seasons);
+    IReadOnlyList<SeasonInfo> Seasons, long? IntroStartMs = null, long? IntroEndMs = null);
 
 /// <param name="Name">"Season 1", "Specials" for season 0, or TMDB's name.</param>
 public record SeasonInfo(int Id, int SeasonNumber, string Name, string? PosterPath, IReadOnlyList<EpisodeInfo> Episodes);

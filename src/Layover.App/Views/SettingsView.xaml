@@ -140,6 +140,20 @@
                         <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" Margin="24,0,0,0" VerticalAlignment="Center"
                                   IsChecked="{Binding HardwareDecoding}" AutomationProperties.Name="Hardware decoding"/>
                     </Grid>
+
+                    <Grid Margin="0,20,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Play the next episode automatically" Style="{StaticResource BodyText}"/>
+                            <TextBlock Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                       Text="When an episode ends, the next one starts after a 10 second countdown. When off, the player closes instead."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" Margin="24,0,0,0" VerticalAlignment="Center"
+                                  IsChecked="{Binding AutoPlayNextEpisode}" AutomationProperties.Name="Play the next episode automatically"/>
+                    </Grid>
                 </StackPanel>
             </Border>
 

@@ -74,7 +74,61 @@ public sealed class LibraryReader(IDbContextFactory<LayoverDbContext> dbFactory)
         var recentEpisodes = await EpisodeCardsAsync(db,
             db.Episodes.AsNoTracking().Where(e => !e.IsMissing).OrderByDescending(e => e.DateAddedUtc).Take(RowSize), ct);
 
-        return new HomeInfo(hasLibraries, await ContinueWatchingAsync(db, ct), recentMovies, recentEpisodes);
+        return new HomeInfo(hasLibraries, await ContinueWatchingAsync(db, ct), await NextUpAsync(db, ct), recentMovies, recentEpisodes);
+    }
+
+    /// <summary>
+    /// For each show with a played or watched episode, most recently played first: the next episode after the
+    /// furthest watched one (<see cref="NextUp.For"/>). Shows whose pick is a resume are in Continue Watching
+    /// already, and finished shows (the pick would be a rewatch) are left out.
+    /// </summary>
+    private static async Task<IReadOnlyList<WideCardInfo>> NextUpAsync(LayoverDbContext db, CancellationToken ct)
+    {
+        var states = await db.PlaybackStates.AsNoTracking()
+            .Where(p => p.Kind == MediaKind.Episode && (p.IsWatched || p.PositionMs > 0))
+            .Select(p => new { p.MediaId, p.IsWatched, p.PositionMs, p.LastPlayedUtc })
+            .ToDictionaryAsync(p => p.MediaId, ct);
+        if (states.Count == 0) return [];
+
+        var touchedIds = states.Keys.ToList();
+        var touched = await db.Episodes.AsNoTracking()
+            .Where(e => touchedIds.Contains(e.Id))
+            .Select(e => new { e.Id, e.SeriesId })
+            .ToListAsync(ct);
+
+        // Marked watched by hand leaves no play time; those shows sort after the ones actually played
+        var showOrder = touched.GroupBy(e => e.SeriesId)
+            .Select(g => (SeriesId: g.Key, Last: g.Max(e => states[e.Id].LastPlayedUtc ?? DateTime.MinValue)))
+            .OrderByDescending(x => x.Last)
+            .Select(x => x.SeriesId)
+            .ToList();
+
+        var episodes = (await db.Episodes.AsNoTracking()
+                .Where(e => showOrder.Contains(e.SeriesId) && !e.IsMissing)
+                .Select(e => new { e.Id, e.SeriesId, e.SeasonNumber, e.EpisodeNumber })
+                .ToListAsync(ct))
+            .ToLookup(e => e.SeriesId);
+
+        var picks = new List<int>();
+        foreach (var seriesId in showOrder)
+        {
+            var seasons = episodes[seriesId].GroupBy(e => e.SeasonNumber).Select(g => new SeasonInfo(
+                0, g.Key, "", null,
+                g.Select(e =>
+                {
+                    var st = states.GetValueOrDefault(e.Id);
+                    return new EpisodeInfo(e.Id, e.SeasonNumber, e.EpisodeNumber, null, null, null, null, null, null, "",
+                                           st?.IsWatched ?? false, st is { IsWatched: false, PositionMs: > 0 } ? 0.5 : 0);
+                }).ToList())).ToList();
+
+            if (NextUp.For(seasons) is { Resume: false, Rewatch: false } pick) picks.Add(pick.Episode.Id);
+            if (picks.Count == RowSize) break;
+        }
+        if (picks.Count == 0) return [];
+
+        var cards = (await EpisodeCardsAsync(db, db.Episodes.AsNoTracking().Where(e => picks.Contains(e.Id)), ct))
+            .ToDictionary(c => c.Id);
+        return picks.Where(cards.ContainsKey).Select(id => cards[id]).ToList();
     }
 
     /// <summary>Started but not finished, most recently played first. Movies and episodes mixed.</summary>
@@ -182,7 +236,8 @@ public sealed class LibraryReader(IDbContextFactory<LayoverDbContext> dbFactory)
             .ToList();
 
         return new SeriesDetailInfo(s.Id, s.Title, s.Year, s.Overview, s.Genres, s.CommunityRating, s.ContentRating,
-                                    s.PosterPath, s.BackdropPath, s.FolderPath, s.MetadataStatus, !s.LibraryFolder.IsAvailable, seasons);
+                                    s.PosterPath, s.BackdropPath, s.FolderPath, s.MetadataStatus, !s.LibraryFolder.IsAvailable, seasons,
+                                    s.IntroStartMs, s.IntroEndMs);
     }
 
     // ------------------------------------------------------------------ player
@@ -206,12 +261,25 @@ public sealed class LibraryReader(IDbContextFactory<LayoverDbContext> dbFactory)
 
         var show = await db.Series.AsNoTracking()
             .Where(s => s.Id == e.SeriesId)
-            .Select(s => new { s.Title, s.LibraryFolder.IsAvailable })
+            .Select(s => new { s.Title, s.LibraryFolder.IsAvailable, s.IntroStartMs, s.IntroEndMs })
             .FirstOrDefaultAsync(ct);
         if (show is null) return null;
 
         var code = DisplayText.EpisodeCode(e.SeasonNumber, e.EpisodeNumber, e.EpisodeNumberEnd);
-        return new PlayableInfo(MediaKind.Episode, e.Id, e.FilePath, show.Title, DisplayText.JoinParts(code, e.Title), !show.IsAvailable);
+        return new PlayableInfo(MediaKind.Episode, e.Id, e.FilePath, show.Title, DisplayText.JoinParts(code, e.Title), !show.IsAvailable,
+                                show.IntroStartMs, show.IntroEndMs);
+    }
+
+    public async Task<UpNextInfo?> GetEpisodeAfterAsync(int episodeId, CancellationToken ct = default)
+    {
+        int? seriesId;
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+            seriesId = await db.Episodes.AsNoTracking().Where(e => e.Id == episodeId).Select(e => (int?)e.SeriesId).FirstOrDefaultAsync(ct);
+        if (seriesId is null || await GetSeriesAsync(seriesId.Value, ct) is not { } series) return null;
+
+        if (NextUp.After(series.Seasons, episodeId) is not { } next) return null;
+        var code = DisplayText.EpisodeCode(next.SeasonNumber, next.EpisodeNumber, next.EpisodeNumberEnd);
+        return new UpNextInfo(next.Id, DisplayText.JoinParts(code, next.Title), next.StillPath ?? series.BackdropPath ?? series.PosterPath);
     }
 
     // ------------------------------------------------------------------ helpers

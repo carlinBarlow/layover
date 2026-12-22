@@ -38,6 +38,7 @@ public static class AppServiceCollectionExtensions
             return new LibVLC("--no-video-title-show", "--no-sub-autodetect-file");
         }));
         services.AddSingleton<IMediaProbe, LibVlcMediaProbe>();
+        services.AddSingleton<IPlaybackPreparer, PlaybackPreparer>();
         services.AddSingleton<IPlaybackLauncher, PlaybackLauncher>();
         services.AddTransient<PlayerViewModel>();
         return services;

@@ -17,6 +17,9 @@ public class AppSettings
     public bool HardwareDecoding { get; set; } = true;
     public double Volume { get; set; } = 80;
 
+    /// <summary>At the end of an episode, count down from 10 and play the next one.</summary>
+    public bool AutoPlayNextEpisode { get; set; } = true;
+
     // General
     public bool ScanOnStartup { get; set; } = true;
 

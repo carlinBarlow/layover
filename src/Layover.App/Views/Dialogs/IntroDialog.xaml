@@ -1,0 +1,43 @@
+<Window x:Class="Layover.App.Views.Dialogs.IntroDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Skip Intro" Width="460" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Icon="/Assets/layover.ico"
+        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource TextPrimaryBrush}"
+        FontFamily="{StaticResource AppFont}" UseLayoutRounding="True">
+    <StackPanel Margin="28,24">
+        <TextBlock x:Name="HeadingText" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" TextWrapping="Wrap"/>
+        <TextBlock Style="{StaticResource MetaText}" FontSize="14" TextWrapping="Wrap"
+                   Text="Set where the intro starts and ends, and the player offers Skip Intro at that point in every episode of this show. Episodes with an intro chapter marker don't need this."/>
+
+        <Grid Margin="0,20,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="16"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock Text="Starts at" Style="{StaticResource MetaText}" Margin="0,0,0,6"/>
+                <TextBox x:Name="StartBox" Style="{StaticResource FieldBox}" Tag="0:00" MaxLength="8"
+                         AutomationProperties.Name="Intro starts at"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+                <TextBlock Text="Ends at" Style="{StaticResource MetaText}" Margin="0,0,0,6"/>
+                <TextBox x:Name="EndBox" Style="{StaticResource FieldBox}" Tag="1:30" MaxLength="8"
+                         AutomationProperties.Name="Intro ends at"/>
+            </StackPanel>
+        </Grid>
+        <TextBlock Text="Minutes and seconds, like 1:30." Style="{StaticResource CaptionText}" Margin="0,8,0,0"/>
+        <TextBlock x:Name="ErrorText" Foreground="{StaticResource DangerBrush}" Margin="0,8,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+
+        <Grid Margin="0,24,0,0">
+            <Button x:Name="ClearButton" Style="{StaticResource GhostButton}" Content="Clear" HorizontalAlignment="Left"
+                    Click="Clear_Click" ToolTip="Remove this show's intro times"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Style="{StaticResource GhostButton}" Content="Cancel" IsCancel="True"/>
+                <Button Style="{StaticResource PrimaryButton}" Content="Save" Margin="10,0,0,0" Padding="20,8"
+                        IsDefault="True" Click="Save_Click"/>
+            </StackPanel>
+        </Grid>
+    </StackPanel>
+</Window>

@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
+        xmlns:controls="clr-namespace:Layover.App.Controls"
         Title="{Binding WindowTitle}" Background="Black"
         Width="1280" Height="720" MinWidth="640" MinHeight="360"
         WindowStartupLocation="CenterOwner" Icon="/Assets/layover.ico">
@@ -92,6 +93,10 @@
                                     Value="{Binding Volume}" AutomationProperties.Name="Volume"/>
                         </StackPanel>
                         <StackPanel Grid.Column="2" Orientation="Horizontal">
+                            <Button Style="{StaticResource PlayerButton}" Content="&#xE893;" Margin="0,0,12,0"
+                                    Command="{Binding PlayNextEpisodeCommand}" ToolTip="{Binding NextEpisodeTooltip}"
+                                    AutomationProperties.Name="Next episode"
+                                    Visibility="{Binding HasNextEpisode, Converter={StaticResource BoolToVisibility}}"/>
                             <Button Style="{StaticResource PlayerButton}" Content="&#xE7F0;" Click="SubtitlesButton_Click"
                                     ToolTip="Subtitles (S)" AutomationProperties.Name="Subtitles"/>
                             <Button Style="{StaticResource PlayerButton}" Content="&#xE8D6;" Margin="4,0,0,0" Click="AudioButton_Click"
@@ -169,6 +174,55 @@
                     </ScrollViewer>
                     <TextBlock Text="No audio tracks" Foreground="{StaticResource TextMutedBrush}" Margin="38,4,12,8"
                                Visibility="{Binding HasNoAudioTracks, Converter={StaticResource BoolToVisibility}}"/>
+                </StackPanel>
+            </Border>
+
+            <!-- ===== Skip Intro: stays visible while the intro plays, even when the other controls hide ===== -->
+            <Button x:Name="SkipIntroButton" Style="{StaticResource PrimaryButton}" Padding="22,11"
+                    HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,32,132"
+                    Command="{Binding SkipIntroCommand}" ToolTip="Skip Intro (Enter)" AutomationProperties.Name="Skip Intro"
+                    Visibility="{Binding ShowSkipIntro, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="Skip Intro"/>
+                    <TextBlock Text="&#xE893;" Style="{StaticResource IconText}" FontSize="13" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                </StackPanel>
+            </Button>
+
+            <!-- ===== Up next, when an episode ends ===== -->
+            <Border Style="{StaticResource PlayerMenu}" Padding="20" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                    Margin="0,0,32,132" Visibility="{Binding IsUpNextVisible, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel Width="360">
+                    <TextBlock Text="UP NEXT" Style="{StaticResource PlayerMenuHeader}" Margin="0,0,0,10"/>
+                    <Border Height="202" CornerRadius="6" Background="{StaticResource SurfaceRaisedBrush}" ClipToBounds="True">
+                        <Grid>
+                            <TextBlock Text="&#xE7F4;" Style="{StaticResource IconText}" FontSize="32"
+                                       Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Image controls:ImageLoader.Path="{Binding NextEpisode.ImagePath}" controls:ImageLoader.DecodeWidth="720"
+                                   Stretch="UniformToFill"/>
+                        </Grid>
+                    </Border>
+                    <TextBlock Text="{Binding Title}" FontSize="13" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,12,0,0"
+                               TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding NextEpisode.Heading}" FontSize="16" FontWeight="SemiBold" Margin="0,2,0,0"
+                               TextTrimming="CharacterEllipsis"/>
+                    <Grid Margin="0,16,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding UpNextCountdownText}" Foreground="{StaticResource TextSecondaryBrush}" FontSize="14"
+                                   VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Style="{StaticResource GhostButton}" Content="Close" Click="Close_Click"
+                                ToolTip="Back to the library" AutomationProperties.Name="Close player"/>
+                        <Button Grid.Column="2" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Padding="20,8"
+                                Command="{Binding PlayNextEpisodeCommand}" ToolTip="Play now (Enter)" AutomationProperties.Name="Play next episode now">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE768;" Style="{StaticResource IconText}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock Text="Play now"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
                 </StackPanel>
             </Border>
 

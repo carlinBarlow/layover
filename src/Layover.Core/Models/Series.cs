@@ -23,6 +23,11 @@ public class Series
     public string? PosterPath { get; set; }
     public string? BackdropPath { get; set; }
 
+    // Skip Intro times set by hand on the show page, the same for every episode. Null when not set
+    // (chapter markers named "Intro" are used instead, when a file has them).
+    public long? IntroStartMs { get; set; }
+    public long? IntroEndMs { get; set; }
+
     public DateTime DateAddedUtc { get; set; }
     public MetadataStatus MetadataStatus { get; set; }
     public bool IsMissing { get; set; }

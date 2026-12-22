@@ -20,6 +20,9 @@ public interface IDialogService
 
     /// <summary>Opens Fix match for a movie or show. True when a new match was applied.</summary>
     bool ShowFixMatch(LibraryKind kind, int itemId, string title, int? year);
+
+    /// <summary>Asks for a show's Skip Intro times. Null when cancelled; both times null when cleared.</summary>
+    IntroTimes? ShowIntroTimes(string showTitle, long? startMs, long? endMs);
 }
 
 public sealed class DialogService(IServiceProvider services) : IDialogService
@@ -49,5 +52,11 @@ public sealed class DialogService(IServiceProvider services) : IDialogService
         vm.Init(kind, itemId, title, year);
         var dialog = new FixMatchDialog(vm) { Owner = Owner };
         return dialog.ShowDialog() == true;
+    }
+
+    public IntroTimes? ShowIntroTimes(string showTitle, long? startMs, long? endMs)
+    {
+        var dialog = new IntroDialog(showTitle, startMs, endMs) { Owner = Owner };
+        return dialog.ShowDialog() == true ? dialog.Result : null;
     }
 }

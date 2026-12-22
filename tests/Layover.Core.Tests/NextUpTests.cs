@@ -75,4 +75,48 @@ public class NextUpTests
     {
         Assert.Null(NextUp.For([]));
     }
+
+    // ---------------------------------------------------------------- After (auto play)
+
+    private static string? CodeOf(EpisodeInfo? e) => e is null ? null : DisplayText.EpisodeCode(e.SeasonNumber, e.EpisodeNumber);
+
+    private static int IdOf(IEnumerable<SeasonInfo> seasons, int season, int episode) =>
+        seasons.Single(s => s.SeasonNumber == season).Episodes.Single(e => e.EpisodeNumber == episode).Id;
+
+    [Fact]
+    public void After_is_the_next_episode_in_order_whatever_is_watched()
+    {
+        SeasonInfo[] show = [Season(1, ".w.w")];
+        Assert.Equal("S01E02", CodeOf(NextUp.After(show, IdOf(show, 1, 1))));
+        Assert.Equal("S01E04", CodeOf(NextUp.After(show, IdOf(show, 1, 3))));
+    }
+
+    [Fact]
+    public void After_the_last_episode_of_a_season_comes_the_next_season()
+    {
+        // Listed in the reader's order (specials last); the order comes from the numbers
+        SeasonInfo[] show = [Season(2, ".."), Season(1, ".."), Season(0, ".")];
+        Assert.Equal("S02E01", CodeOf(NextUp.After(show, IdOf(show, 1, 2))));
+    }
+
+    [Fact]
+    public void After_the_last_episode_there_is_nothing_and_specials_stay_among_specials()
+    {
+        SeasonInfo[] show = [Season(1, ".."), Season(0, "..")];
+        Assert.Null(NextUp.After(show, IdOf(show, 1, 2)));
+        Assert.Equal("S00E02", CodeOf(NextUp.After(show, IdOf(show, 0, 1))));
+        Assert.Null(NextUp.After(show, IdOf(show, 0, 2)));
+        Assert.Null(NextUp.After(show, -1));
+    }
+
+    [Fact]
+    public void After_skips_a_gap_in_the_numbering()
+    {
+        var season = new SeasonInfo(1, 1, "Season 1", null,
+        [
+            new EpisodeInfo(901, 1, 1, null, null, null, null, null, null, "a.mkv", false, 0),
+            new EpisodeInfo(903, 1, 3, null, null, null, null, null, null, "c.mkv", false, 0),   // E02 not on disk
+        ]);
+        Assert.Equal(903, NextUp.After([season], 901)?.Id);
+    }
 }

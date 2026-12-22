@@ -72,6 +72,7 @@ public partial class SettingsViewModel : ObservableObject, INavigationAware
             MetadataLanguageOptions.Add(new LanguageOption(s.MetadataLanguage, s.MetadataLanguage));
         MetadataLanguage = MetadataLanguageOptions.First(o => o.Code == s.MetadataLanguage);
         HardwareDecoding = s.HardwareDecoding;
+        AutoPlayNextEpisode = s.AutoPlayNextEpisode;
         ScanOnStartup = s.ScanOnStartup;
         _ready = true;
 
@@ -205,6 +206,16 @@ public partial class SettingsViewModel : ObservableObject, INavigationAware
     {
         if (!_ready) return;
         _settings.Current.HardwareDecoding = value;
+        _ = SaveSettingsAsync();
+    }
+
+    [ObservableProperty]
+    private bool _autoPlayNextEpisode;
+
+    partial void OnAutoPlayNextEpisodeChanged(bool value)
+    {
+        if (!_ready) return;
+        _settings.Current.AutoPlayNextEpisode = value;
         _ = SaveSettingsAsync();
     }
 

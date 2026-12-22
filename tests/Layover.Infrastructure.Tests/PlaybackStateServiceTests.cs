@@ -119,6 +119,33 @@ public sealed class PlaybackStateServiceTests : IAsyncLifetime
         Assert.Equal(1, await Count());
     }
 
+    [Fact]
+    public async Task Series_intro_times_are_set_and_cleared()
+    {
+        int seriesId;
+        await using (var db = _db.CreateDbContext())
+        {
+            var folder = new LibraryFolder { Path = @"C:\TV", Kind = LibraryKind.TvShows };
+            var series = new Series { FolderPath = @"C:\TV\Show", Title = "Show", LibraryFolder = folder };
+            db.Series.Add(series);
+            await db.SaveChangesAsync();
+            seriesId = series.Id;
+        }
+
+        await _service.SetSeriesIntroAsync(seriesId, 45_000, 90_000);
+        Assert.Equal((45_000L, 90_000L), await IntroOf(seriesId));
+
+        await _service.SetSeriesIntroAsync(seriesId, 30_000, null);   // a start alone means nothing
+        Assert.Equal((null, null), await IntroOf(seriesId));
+    }
+
+    private async Task<(long?, long?)> IntroOf(int seriesId)
+    {
+        await using var db = _db.CreateDbContext();
+        var s = await db.Series.SingleAsync(x => x.Id == seriesId);
+        return (s.IntroStartMs, s.IntroEndMs);
+    }
+
     private async Task<int> Count()
     {
         await using var db = _db.CreateDbContext();

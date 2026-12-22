@@ -69,6 +69,14 @@ public sealed class PlaybackStateService(IDbContextFactory<LayoverDbContext> dbF
             s.SubtitleDelayMs = subtitleDelayMs;
         });
 
+    public async Task SetSeriesIntroAsync(int seriesId, long? startMs, long? endMs)
+    {
+        if (endMs is null) startMs = null;   // a start without an end means nothing; store "not set"
+        await using var db = await dbFactory.CreateDbContextAsync();
+        await db.Series.Where(s => s.Id == seriesId)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.IntroStartMs, startMs).SetProperty(s => s.IntroEndMs, endMs));
+    }
+
     private async Task UpdateAsync(MediaKind kind, int mediaId, Action<PlaybackState> change)
     {
         await _writeLock.WaitAsync();

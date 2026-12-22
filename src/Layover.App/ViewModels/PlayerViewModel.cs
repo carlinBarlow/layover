@@ -6,6 +6,7 @@ using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Layover.App.Interop;
+using Layover.App.Playback;
 using Layover.Core;
 using Layover.Core.Models;
 using Layover.Core.Parsing;
@@ -28,19 +29,29 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     private readonly LibVLC _libVlc;
     private readonly IPlaybackStateService _state;
     private readonly ISettingsService _settings;
+    private readonly ILibraryReader _reader;
+    private readonly IPlaybackPreparer _preparer;
     private readonly ILogger<PlayerViewModel> _log;
     private readonly Dispatcher _ui = Application.Current.Dispatcher;
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromSeconds(5) };
 
     private readonly DispatcherTimer _subtitleTimeout = new() { Interval = TimeSpan.FromSeconds(3) };
+    private readonly DispatcherTimer _upNextTimer = new() { Interval = TimeSpan.FromSeconds(1) };
 
+    /// <summary>How long the "Up next" card counts down before the next episode starts.</summary>
+    public const int UpNextSeconds = 10;
+
+    // Per item: everything here is reset by Load, since one window can play several episodes in a row
     private PlayableInfo? _item;
     private long _startMs;
     private PlaybackState _saved = new();
     private IReadOnlyList<SubtitleFileInfo> _subtitleFiles = [];
     private bool _userChoseAudio, _userChoseSubtitle;
-    private bool _hasPlayed, _ended, _stopped, _tracksRefreshQueued;
+    private bool _hasPlayed, _ended;
+    private IntroRange? _intro;
     private DateTime _startedUtc;
+
+    private bool _stopped, _switching, _tracksRefreshQueued;
 
     // Subtitle files are added one at a time after playback starts, so each new track id is known to belong to
     // its file. (Added up front, VLC reorders them and takes the language from the last word of the file name,
@@ -51,11 +62,14 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
 
     private sealed record PendingSubtitle(SubtitleFileInfo File, bool SelectWhenLoaded);
 
-    public PlayerViewModel(Lazy<LibVLC> libVlc, IPlaybackStateService state, ISettingsService settings, ILogger<PlayerViewModel> log)
+    public PlayerViewModel(Lazy<LibVLC> libVlc, IPlaybackStateService state, ISettingsService settings, ILibraryReader reader,
+                           IPlaybackPreparer preparer, ILogger<PlayerViewModel> log)
     {
         _libVlc = libVlc.Value;
         _state = state;
         _settings = settings;
+        _reader = reader;
+        _preparer = preparer;
         _log = log;
         _volume = Math.Clamp(settings.Current.Volume, 0, 100);
 
@@ -85,6 +99,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
 
         _saveTimer.Tick += async (_, _) => await SaveProgressAsync();
         _subtitleTimeout.Tick += (_, _) => OnSubtitleLoadTimedOut();
+        _upNextTimer.Tick += (_, _) => OnUpNextTick();
     }
 
     public MediaPlayer MediaPlayer { get; }
@@ -141,6 +156,32 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private string? _errorMessage;
 
+    /// <summary>The episode after this one, looked up when an episode starts; null for movies and last episodes.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNextEpisode), nameof(NextEpisodeTooltip))]
+    private UpNextInfo? _nextEpisode;
+
+    /// <summary>The "Up next" card shown when an episode ends.</summary>
+    [ObservableProperty]
+    private bool _isUpNextVisible;
+
+    /// <summary>False once the countdown is cancelled (Esc): the card stays, waiting for Play now or Close.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UpNextCountdownText))]
+    private bool _isUpNextCounting;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UpNextCountdownText))]
+    private int _upNextSecondsLeft;
+
+    /// <summary>Within the intro: show the Skip Intro button.</summary>
+    [ObservableProperty]
+    private bool _showSkipIntro;
+
+    public bool HasNextEpisode => NextEpisode is not null;
+    public string? NextEpisodeTooltip => NextEpisode is { } n ? $"Next episode: {n.Heading} (N)" : null;
+    public string UpNextCountdownText => IsUpNextCounting ? $"Starts in {UpNextSecondsLeft} s" : "";
+
     public ObservableCollection<TrackOption> AudioTracks { get; } = [];
     public ObservableCollection<TrackOption> SubtitleTracks { get; } = [];
     public bool HasNoAudioTracks => AudioTracks.Count == 0;
@@ -165,19 +206,38 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
 
     // ------------------------------------------------------------------ lifetime
 
-    /// <param name="startMs">Where to begin; 0 for the start.</param>
-    /// <param name="saved">The item's saved state: track choices and subtitle delay from last time.</param>
-    /// <param name="subtitleFiles">Subtitle files next to the video (found by <see cref="SubtitleFinder"/>), plus
-    /// the file loaded by hand last time if it still exists.</param>
-    public void Load(PlayableInfo item, long startMs, PlaybackState saved, IReadOnlyList<SubtitleFileInfo> subtitleFiles)
+    /// <summary>
+    /// Sets up for one item; call <see cref="Start"/> next. Called again by the same session for the next episode,
+    /// so everything about the previous item is cleared here.
+    /// </summary>
+    public void Load(PlaybackRequest request)
     {
-        _item = item;
-        _startMs = startMs;
-        _saved = saved;
-        _subtitleFiles = subtitleFiles;
-        Title = item.Title;
-        Subtitle = item.Subtitle;
-        SubtitleDelayMs = saved.SubtitleDelayMs;   // applied again once playback starts, in case this didn't stick
+        _item = request.Item;
+        _startMs = request.StartMs;
+        _saved = request.State;
+        _subtitleFiles = request.Subtitles;
+
+        _userChoseAudio = _userChoseSubtitle = false;
+        _hasPlayed = _ended = false;
+        _intro = null;
+        _subtitleQueue.Clear();
+        _pendingSubtitle = null;
+        _subtitleTimeout.Stop();
+        _externalTracks.Clear();
+        AudioTracks.Clear();
+        SubtitleTracks.Clear();
+        OnPropertyChanged(nameof(HasNoAudioTracks));
+
+        StopUpNext();
+        NextEpisode = null;
+        ShowSkipIntro = false;
+        ErrorMessage = null;
+        IsPaused = false;
+        TimeMs = 0;
+        LengthMs = 0;
+        Title = request.Item.Title;
+        Subtitle = request.Item.Subtitle;
+        SubtitleDelayMs = request.State.SubtitleDelayMs;   // applied again once playback starts, in case this didn't stick
     }
 
     /// <summary>Starts playback. Call once the VideoView has its MediaPlayer.</summary>
@@ -194,6 +254,18 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         MediaPlayer.Play(media);   // the player keeps its own reference to the media
         _saveTimer.Start();
         _log.LogInformation("Playing {Kind} {Id} from {Start}", _item.Kind, _item.Id, DisplayText.Clock(_startMs));
+
+        if (_item.Kind == MediaKind.Episode) _ = LookUpNextEpisodeAsync(_item.Id);
+    }
+
+    private async Task LookUpNextEpisodeAsync(int episodeId)
+    {
+        try
+        {
+            var next = await _reader.GetEpisodeAfterAsync(episodeId);
+            if (_item?.Id == episodeId && _item.Kind == MediaKind.Episode) NextEpisode = next;   // still the same episode
+        }
+        catch (Exception ex) { _log.LogWarning(ex, "Looking up the episode after {Id} failed", episodeId); }
     }
 
     /// <summary>Saves progress and track choices, then stops. Safe to call more than once.</summary>
@@ -202,24 +274,10 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         if (_stopped) return;
         _stopped = true;
         _saveTimer.Stop();
+        StopUpNext();
         SleepBlocker.AllowSleep();
 
-        await SaveProgressAsync();
-        if (_item is not null && _hasPlayed && !_ended)
-        {
-            // Only what the user picked is remembered. Tracks chosen from the preferences aren't saved, so
-            // changing a preference in Settings still applies to things already started.
-            var audio = _userChoseAudio ? MediaPlayer.AudioTrack : _saved.AudioTrackId;
-            int? spu = _saved.SubtitleTrackId;
-            var spuPath = _saved.ExternalSubtitlePath;
-            if (_userChoseSubtitle)
-            {
-                spu = MediaPlayer.Spu;
-                spuPath = _externalTracks.GetValueOrDefault(MediaPlayer.Spu)?.Path;   // a file's id can differ next time
-            }
-            try { await _state.SaveTrackPrefsAsync(_item.Kind, _item.Id, audio, spu, spuPath, SubtitleDelayMs); }
-            catch (Exception ex) { _log.LogWarning(ex, "Saving track choices failed"); }
-        }
+        await SaveItemAsync();
 
         _settings.Current.Volume = Volume;
         try { await _settings.SaveAsync(); }
@@ -229,10 +287,31 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         await Task.Run(MediaPlayer.Stop);
     }
 
+    /// <summary>The current item's progress and the tracks the user picked.</summary>
+    private async Task SaveItemAsync()
+    {
+        await SaveProgressAsync();
+        if (_item is null || !_hasPlayed || _ended) return;
+
+        // Only what the user picked is remembered. Tracks chosen from the preferences aren't saved, so
+        // changing a preference in Settings still applies to things already started.
+        var audio = _userChoseAudio ? MediaPlayer.AudioTrack : _saved.AudioTrackId;
+        int? spu = _saved.SubtitleTrackId;
+        var spuPath = _saved.ExternalSubtitlePath;
+        if (_userChoseSubtitle)
+        {
+            spu = MediaPlayer.Spu;
+            spuPath = _externalTracks.GetValueOrDefault(MediaPlayer.Spu)?.Path;   // a file's id can differ next time
+        }
+        try { await _state.SaveTrackPrefsAsync(_item.Kind, _item.Id, audio, spu, spuPath, SubtitleDelayMs); }
+        catch (Exception ex) { _log.LogWarning(ex, "Saving track choices failed"); }
+    }
+
     public void Dispose()
     {
         _saveTimer.Stop();
         _subtitleTimeout.Stop();
+        _upNextTimer.Stop();
         MediaPlayer.Dispose();
     }
 
@@ -257,6 +336,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         foreach (var file in _subtitleFiles) _subtitleQueue.Enqueue(new PendingSubtitle(file, SelectWhenLoaded: false));
         LoadNextSubtitle();
         QueueTrackRefresh();
+        FindIntro();
     }
 
     private void OnPaused()
@@ -269,15 +349,130 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
 
     private async Task OnEndReachedAsync()
     {
+        if (_switching) return;   // the previous episode's end, arriving late
         _ended = true;
         IsPlaying = false;
+        ShowSkipIntro = false;
         _saveTimer.Stop();
         if (_item is not null)
         {
             try { await _state.SetWatchedAsync(_item.Kind, _item.Id, true); }
             catch (Exception ex) { _log.LogWarning(ex, "Marking {Kind} {Id} watched failed", _item.Kind, _item.Id); }
         }
-        CloseRequested?.Invoke();
+        if (_stopped) return;
+
+        if (NextEpisode is not null && _settings.Current.AutoPlayNextEpisode)
+        {
+            UpNextSecondsLeft = UpNextSeconds;
+            IsUpNextCounting = true;
+            IsUpNextVisible = true;
+            _upNextTimer.Start();
+        }
+        else
+        {
+            CloseRequested?.Invoke();
+        }
+    }
+
+    // ------------------------------------------------------------------ next episode
+
+    private void OnUpNextTick()
+    {
+        if (!IsUpNextCounting) return;
+        UpNextSecondsLeft--;
+        if (UpNextSecondsLeft <= 0) _ = PlayNextEpisodeAsync();
+    }
+
+    /// <summary>Esc on the "Up next" card: stop counting, leave the card up.</summary>
+    public void CancelUpNextCountdown()
+    {
+        _upNextTimer.Stop();
+        IsUpNextCounting = false;
+    }
+
+    private void StopUpNext()
+    {
+        _upNextTimer.Stop();
+        IsUpNextCounting = false;
+        IsUpNextVisible = false;
+    }
+
+    /// <summary>
+    /// Saves this episode and plays the next one in the same window, so a full screen player stays full screen.
+    /// From the "Up next" card, the N key, or the Next episode button.
+    /// </summary>
+    [RelayCommand]
+    private Task PlayNextEpisode() => PlayNextEpisodeAsync();
+
+    private async Task PlayNextEpisodeAsync()
+    {
+        if (NextEpisode is not { } next || _switching || _stopped) return;
+        _switching = true;
+        try
+        {
+            _saveTimer.Stop();   // a save after the stop below would record position 0
+            StopUpNext();
+            await SaveItemAsync();
+
+            var prepared = await _preparer.PrepareAsync(MediaKind.Episode, next.EpisodeId);
+            if (_stopped) return;
+            if (prepared.Request is not { } request)
+            {
+                _log.LogWarning("Can't play the next episode {Id}: {Error}", next.EpisodeId, prepared.Error);
+                if (_ended) ErrorMessage = prepared.Error;
+                else
+                {
+                    _saveTimer.Start();
+                    ToastRequested?.Invoke("The next episode can't be played");
+                }
+                return;
+            }
+
+            // Stop waits for VLC's threads, which may need the UI thread meanwhile: never block it
+            IsPlaying = false;
+            await Task.Run(MediaPlayer.Stop);
+            if (_stopped) return;
+            Load(request);
+            Start();
+        }
+        finally
+        {
+            _switching = false;
+        }
+    }
+
+    // ------------------------------------------------------------------ skip intro
+
+    partial void OnTimeMsChanged(long value) =>
+        ShowSkipIntro = _intro is { } intro && intro.Contains(value) && !_ended && ErrorMessage is null;
+
+    partial void OnLengthMsChanged(long value)
+    {
+        if (value > 0 && _hasPlayed) FindIntro();
+    }
+
+    /// <summary>The show's own intro times, else an intro chapter in the file. Episodes only.</summary>
+    private void FindIntro()
+    {
+        if (_item is not { Kind: MediaKind.Episode } item) return;
+        var chapters = MediaPlayer.FullChapterDescriptions()
+            .Select(c => new ChapterMark(c.Name, c.TimeOffset, c.Duration))
+            .ToList();
+        var intro = IntroFinder.Find(item.IntroStartMs, item.IntroEndMs, chapters, LengthMs);
+        if (intro != _intro)
+        {
+            _intro = intro;
+            if (intro is not null) _log.LogDebug("Intro from {Start} to {End}", DisplayText.Clock(intro.StartMs), DisplayText.Clock(intro.EndMs));
+        }
+        OnTimeMsChanged(TimeMs);
+    }
+
+    [RelayCommand]
+    private void SkipIntro()
+    {
+        if (_intro is not { } intro || !ShowSkipIntro) return;
+        SeekTo(intro.EndMs);
+        ShowSkipIntro = false;
     }
 
     private void OnError()

@@ -36,6 +36,40 @@ public class DisplayTextTests
     [InlineData(-1, "0:00")]
     public void Clock(long ms, string expected) => Assert.Equal(expected, DisplayText.Clock(ms));
 
+    [Theory]
+    [InlineData("1:30", 90_000)]
+    [InlineData(" 0:05 ", 5_000)]
+    [InlineData("12:34", 754_000)]
+    [InlineData("1:02:03", 3_723_000)]
+    [InlineData("95", 95_000)]
+    [InlineData("0", 0)]
+    public void TryParseClock_reads_typed_times(string text, long expected)
+    {
+        Assert.True(DisplayText.TryParseClock(text, out var ms));
+        Assert.Equal(expected, ms);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(null)]
+    [InlineData("1:60")]
+    [InlineData("1:2:3:4")]
+    [InlineData("1:")]
+    [InlineData("a:30")]
+    [InlineData("-1:30")]
+    [InlineData("1.5")]
+    public void TryParseClock_rejects_anything_else(string? text) => Assert.False(DisplayText.TryParseClock(text, out _));
+
+    [Fact]
+    public void TryParseClock_reads_back_what_Clock_writes()
+    {
+        foreach (var ms in new long[] { 0, 45_000, 754_000, 4_354_000 })
+        {
+            Assert.True(DisplayText.TryParseClock(DisplayText.Clock(ms), out var back));
+            Assert.Equal(ms, back);
+        }
+    }
+
     [Fact]
     public void Rating_uses_one_decimal_and_skips_zero()
     {

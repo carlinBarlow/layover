@@ -158,6 +158,49 @@ public sealed class LibraryReaderTests : IAsyncLifetime
         Assert.Equal(@"C:\cache\tv\1\backdrop.jpg", card.ImagePath);
     }
 
+    [Fact]
+    public async Task Next_up_lists_the_episode_after_the_furthest_watched_one_per_show_most_recent_first()
+    {
+        await AddShows(@"Alpha (2020)\Season 01\Alpha S01E01.mkv", @"Alpha (2020)\Season 01\Alpha S01E02.mkv",
+                       @"Alpha (2020)\Season 02\Alpha S02E01.mkv",
+                       @"Beta (2021)\Season 01\Beta S01E01.mkv", @"Beta (2021)\Season 01\Beta S01E02.mkv");
+        await AddState(MediaKind.Episode, await EpisodeId("Alpha", 1, 2), 0, 100, watched: true, played: 1);
+        await AddState(MediaKind.Episode, await EpisodeId("Beta", 1, 1), 0, 100, watched: true, played: 2);
+
+        var home = await _reader.GetHomeAsync();
+
+        Assert.Equal(["Beta", "Alpha"], home.NextUp.Select(c => c.Title));
+        Assert.Equal(["S01E02", "S02E01"], home.NextUp.Select(c => c.Subtitle));
+        Assert.All(home.NextUp, c => Assert.Equal((LibraryItemKind.Episode, 0.0), (c.Kind, c.Progress)));
+        Assert.Empty(home.ContinueWatching);
+    }
+
+    [Fact]
+    public async Task Next_up_leaves_out_shows_in_continue_watching_finished_shows_and_untouched_ones()
+    {
+        await AddShows(@"Started (2020)\Season 01\Started S01E01.mkv", @"Started (2020)\Season 01\Started S01E02.mkv",
+                       @"Finished (2020)\Season 01\Finished S01E01.mkv",
+                       @"Untouched (2020)\Season 01\Untouched S01E01.mkv");
+        await AddState(MediaKind.Episode, await EpisodeId("Started", 1, 1), 0, 100, watched: true, played: 1);
+        await AddState(MediaKind.Episode, await EpisodeId("Started", 1, 2), 40, 100, played: 2);   // in progress
+        await AddState(MediaKind.Episode, await EpisodeId("Finished", 1, 1), 0, 100, watched: true, played: 3);
+
+        var home = await _reader.GetHomeAsync();
+
+        Assert.Empty(home.NextUp);
+        Assert.Equal(["Started"], home.ContinueWatching.Select(c => c.Title));
+    }
+
+    [Fact]
+    public async Task Next_up_includes_shows_marked_watched_by_hand()
+    {
+        await AddShows(@"Show (2020)\Season 01\Show S01E01.mkv", @"Show (2020)\Season 01\Show S01E02.mkv");
+        await AddState(MediaKind.Episode, await EpisodeId("Show", 1, 1), 0, 0, watched: true);   // never played here
+
+        var card = Assert.Single((await _reader.GetHomeAsync()).NextUp);
+        Assert.Equal("S01E02", card.Subtitle);
+    }
+
     // ---------------------------------------------------------------- details
 
     [Fact]
@@ -226,7 +269,51 @@ public sealed class LibraryReaderTests : IAsyncLifetime
         Assert.Null(await _reader.GetPlayableAsync(MediaKind.Episode, 9999));
     }
 
+    [Fact]
+    public async Task Playable_episode_and_series_detail_carry_the_show_intro_times()
+    {
+        await AddShows(@"Show (2020)\Season 01\Show S01E01.mkv");
+        var seriesId = (await Ids<Series>())[0];
+        await new Playback.PlaybackStateService(_db).SetSeriesIntroAsync(seriesId, 45_000, 90_000);
+
+        var item = await _reader.GetPlayableAsync(MediaKind.Episode, (await Ids<Episode>())[0]);
+        var series = await _reader.GetSeriesAsync(seriesId);
+
+        Assert.Equal((45_000L, 90_000L), (item!.IntroStartMs, item.IntroEndMs));
+        Assert.Equal((45_000L, 90_000L), (series!.IntroStartMs, series.IntroEndMs));
+    }
+
+    [Fact]
+    public async Task Episode_after_crosses_into_the_next_season_and_ends_after_the_last()
+    {
+        await AddShows(@"Show (2020)\Season 01\Show S01E01.mkv", @"Show (2020)\Season 01\Show S01E02.mkv",
+                       @"Show (2020)\Season 02\Show S02E01.mkv", @"Show (2020)\Specials\Show S00E01.mkv");
+        await using (var db = _db.CreateDbContext())
+        {
+            await db.Episodes.Where(e => e.SeasonNumber == 2).ExecuteUpdateAsync(s => s
+                .SetProperty(e => e.Title, "New Season").SetProperty(e => e.StillPath, @"C:\cache\still.jpg"));
+            await db.Series.ExecuteUpdateAsync(s => s.SetProperty(x => x.BackdropPath, @"C:\cache\backdrop.jpg"));
+        }
+
+        var first = await _reader.GetEpisodeAfterAsync(await EpisodeId("Show", 1, 1));
+        var crossing = await _reader.GetEpisodeAfterAsync(await EpisodeId("Show", 1, 2));
+        var last = await _reader.GetEpisodeAfterAsync(await EpisodeId("Show", 2, 1));
+
+        Assert.Equal((await EpisodeId("Show", 1, 2), "S01E02", @"C:\cache\backdrop.jpg"), (first!.EpisodeId, first.Heading, first.ImagePath));
+        Assert.Equal(("S02E01 · New Season", @"C:\cache\still.jpg"), (crossing!.Heading, crossing.ImagePath));
+        Assert.Null(last);   // the special isn't "after" the regular seasons
+        Assert.Null(await _reader.GetEpisodeAfterAsync(9999));
+    }
+
     // ---------------------------------------------------------------- helpers
+
+    private async Task<int> EpisodeId(string show, int season, int episode)
+    {
+        await using var db = _db.CreateDbContext();
+        return await db.Episodes
+            .Where(e => e.SeasonNumber == season && e.EpisodeNumber == episode && db.Series.Any(s => s.Id == e.SeriesId && s.Title == show))
+            .Select(e => e.Id).SingleAsync();
+    }
 
     private async Task AddMovies(params string[] files)
     {

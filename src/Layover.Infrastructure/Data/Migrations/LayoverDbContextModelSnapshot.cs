@@ -309,6 +309,12 @@ namespace Layover.Infrastructure.Data.Migrations
                     b.Property<string>("Genres")
                         .HasColumnType("TEXT");
 
+                    b.Property<long?>("IntroEndMs")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("IntroStartMs")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsMissing")
                         .HasColumnType("INTEGER");
 
