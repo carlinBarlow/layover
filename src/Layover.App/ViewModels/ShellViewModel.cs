@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Layover.App.ViewModels;
 
-public enum ShellSection { None, Home, Movies, TvShows, Settings }
+public enum ShellSection { None, Home, Movies, TvShows, Collections, Settings }
 
 /// <summary>The main window: nav rail, the page on screen, back navigation and the scan status pill.</summary>
 public partial class ShellViewModel : ObservableObject
@@ -39,9 +39,14 @@ public partial class ShellViewModel : ObservableObject
     [ObservableProperty]
     private string _scanStatusText = "";
 
+    /// <summary>The Ctrl+K search panel.</summary>
+    public SearchViewModel Search { get; }
+
     public ShellViewModel(INavigationService navigation, ILibraryScanner scanner, IMetadataService metadata,
-                          ISettingsService settings, IImageCache images, ILogger<ShellViewModel> log)
+                          ISettingsService settings, IImageCache images, SearchViewModel search,
+                          ILogger<ShellViewModel> log)
     {
+        Search = search;
         _navigation = navigation;
         _scanner = scanner;
         _metadata = metadata;
@@ -57,6 +62,7 @@ public partial class ShellViewModel : ObservableObject
                 HomeViewModel => ShellSection.Home,
                 MoviesViewModel => ShellSection.Movies,
                 TvShowsViewModel => ShellSection.TvShows,
+                CollectionsViewModel or CollectionViewModel => ShellSection.Collections,
                 SettingsViewModel => ShellSection.Settings,
                 _ => ShellSection.None,
             };
@@ -67,6 +73,18 @@ public partial class ShellViewModel : ObservableObject
         _scanner.ProgressChanged += (_, p) => OnUiThread(() => ShowScanProgress(p));
         _scanner.ScanCompleted += (_, s) => OnUiThread(() => _ = AfterScanAsync(s));
         _hideStatusTimer.Tick += (_, _) => { _hideStatusTimer.Stop(); IsScanStatusVisible = false; };
+
+        // Short confirmations ("Added to Flight Queue") borrow the pill, unless a scan is using it
+        WeakReferenceMessenger.Default.Register<ShellViewModel, NoticeMessage>(this, static (vm, msg) => vm.ShowNotice(msg.Text));
+    }
+
+    private void ShowNotice(string text)
+    {
+        if (IsScanning) return;
+        ScanStatusText = text;
+        IsScanStatusVisible = true;
+        _hideStatusTimer.Stop();
+        _hideStatusTimer.Start();
     }
 
     /// <summary>Shows the first page, then scans in the background if enabled. Called once the database is ready.</summary>
@@ -220,6 +238,9 @@ public partial class ShellViewModel : ObservableObject
 
     [RelayCommand]
     private Task GoTvShows() => _navigation.NavigateRootAsync<TvShowsViewModel>();
+
+    [RelayCommand]
+    private Task GoCollections() => _navigation.NavigateRootAsync<CollectionsViewModel>();
 
     [RelayCommand]
     private Task GoSettings() => _navigation.NavigateRootAsync<SettingsViewModel>();

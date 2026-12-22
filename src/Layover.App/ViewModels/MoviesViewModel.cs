@@ -1,10 +1,12 @@
 using Layover.App.Navigation;
+using Layover.App.Services;
 using Layover.App.ViewModels.Items;
 using Layover.Core.Services;
 
 namespace Layover.App.ViewModels;
 
-public sealed class MoviesViewModel(INavigationService navigation, ILibraryReader reader) : LibraryGridViewModel(navigation)
+public sealed class MoviesViewModel(INavigationService navigation, LibraryActions actions, ILibraryReader reader)
+    : LibraryGridViewModel(navigation, actions)
 {
     public override string PageTitle => "Movies";
     public override string FilterPlaceholder => "Search movies";

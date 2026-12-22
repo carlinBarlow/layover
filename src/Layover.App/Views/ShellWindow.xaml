@@ -15,6 +15,7 @@
     <!-- Alt+Left here; Backspace and the mouse back button are handled in code-behind -->
     <Window.InputBindings>
         <KeyBinding Key="Left" Modifiers="Alt" Command="{Binding GoBackCommand}"/>
+        <KeyBinding Key="K" Modifiers="Control" Command="{Binding Search.OpenCommand}"/>
     </Window.InputBindings>
 
     <Grid>
@@ -36,6 +37,8 @@
                                         IsActive="{Binding ActiveSection, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static vm:ShellSection.Settings}}"/>
 
                 <StackPanel>
+                    <controls:NavRailButton Glyph="&#xE721;" Content="Search" ToolTip="Search (Ctrl+K)"
+                                            Command="{Binding Search.OpenCommand}"/>
                     <controls:NavRailButton Glyph="&#xE80F;" Content="Home"
                                             Command="{Binding GoHomeCommand}"
                                             IsActive="{Binding ActiveSection, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static vm:ShellSection.Home}}"/>
@@ -45,6 +48,9 @@
                     <controls:NavRailButton Glyph="&#xE7F4;" Content="TV Shows"
                                             Command="{Binding GoTvShowsCommand}"
                                             IsActive="{Binding ActiveSection, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static vm:ShellSection.TvShows}}"/>
+                    <controls:NavRailButton Glyph="&#xE8F1;" Content="Collections"
+                                            Command="{Binding GoCollectionsCommand}"
+                                            IsActive="{Binding ActiveSection, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static vm:ShellSection.Collections}}"/>
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -103,5 +109,92 @@
                            VerticalAlignment="Center" Margin="8,0,0,0"/>
             </StackPanel>
         </Border>
+
+        <!-- ===== Search (Ctrl+K): dims the whole window, panel at the top. Keys are handled in code-behind. ===== -->
+        <Grid Grid.ColumnSpan="2" DataContext="{Binding Search}" Background="#B3000000"
+              Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibility}}"
+              MouseLeftButtonDown="SearchBackdrop_MouseLeftButtonDown">
+            <Border x:Name="SearchPanel" Width="640" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,72,0,24"
+                    Background="{StaticResource BgBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                    CornerRadius="12" Padding="16">
+                <DockPanel>
+                    <TextBox x:Name="SearchInput" DockPanel.Dock="Top" Style="{StaticResource SearchBox}"
+                             Tag="Search movies, shows and episodes" AutomationProperties.Name="Search the library"
+                             Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}"
+                             PreviewKeyDown="SearchInput_PreviewKeyDown"/>
+                    <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource MetaText}" FontSize="12" Margin="4,12,0,0"
+                               Text="Up and Down to move · Enter to open · Esc to close"/>
+                    <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource MetaText}" FontSize="14" Margin="4,16,0,4"
+                               Text="Nothing in your library matches that."
+                               Visibility="{Binding ShowNoResults, Converter={StaticResource BoolToVisibility}}"/>
+                    <ListBox x:Name="SearchResults" ItemsSource="{Binding Results}" SelectedItem="{Binding Selected}"
+                             Margin="0,8,0,0" MaxHeight="480" Background="Transparent" BorderThickness="0" Padding="0"
+                             Foreground="{StaticResource TextPrimaryBrush}"
+                             Focusable="False" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             VirtualizingPanel.ScrollUnit="Pixel"
+                             Visibility="{Binding HasResults, Converter={StaticResource BoolToVisibility}}"
+                             SelectionChanged="SearchResults_SelectionChanged"
+                             PreviewMouseLeftButtonUp="SearchResults_PreviewMouseLeftButtonUp">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="OverridesDefaultStyle" Value="True"/>
+                                <Setter Property="Focusable" Value="False"/>
+                                <Setter Property="Cursor" Value="Hand"/>
+                                <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <ContentPresenter/>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding GroupHeading}" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{StaticResource TextMutedBrush}" Margin="8,12,0,6"
+                                               Visibility="{Binding HasGroupHeading, Converter={StaticResource BoolToVisibility}}"/>
+                                    <Border x:Name="Row" CornerRadius="8" Padding="8,6" Background="Transparent">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border x:Name="Thumb" Width="32" Height="48" CornerRadius="4" Background="{StaticResource SurfaceRaisedBrush}">
+                                                <Grid>
+                                                    <TextBlock Text="{Binding PlaceholderGlyph}" Style="{StaticResource IconText}" FontSize="14"
+                                                               Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    <Image controls:ImageLoader.Path="{Binding ImagePath}" controls:ImageLoader.DecodeWidth="96" Stretch="UniformToFill"/>
+                                                </Grid>
+                                            </Border>
+                                            <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Title}" FontSize="14" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding Context}" FontSize="12" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"
+                                                           Foreground="{StaticResource TextSecondaryBrush}"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+                                <DataTemplate.Triggers>
+                                    <!-- Episode stills are wide -->
+                                    <DataTrigger Binding="{Binding IsEpisode}" Value="True">
+                                        <Setter TargetName="Thumb" Property="Width" Value="72"/>
+                                        <Setter TargetName="Thumb" Property="Height" Value="40"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsMouseOver, ElementName=Row}" Value="True">
+                                        <Setter TargetName="Row" Property="Background" Value="{StaticResource SurfaceBrush}"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                        <Setter TargetName="Row" Property="Background" Value="{StaticResource SurfaceRaisedBrush}"/>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

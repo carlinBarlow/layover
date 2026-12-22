@@ -16,6 +16,8 @@ public static class AppServiceCollectionExtensions
         services.AddSingleton<INavigationService, NavigationService>();
         services.AddSingleton<IDialogService, DialogService>();
         services.AddSingleton<DriveMonitor>();
+        services.AddSingleton<LibraryActions>();
+        services.AddSingleton<SearchViewModel>();
 
         services.AddSingleton<ShellViewModel>();
         services.AddSingleton<ShellWindow>();
@@ -28,6 +30,8 @@ public static class AppServiceCollectionExtensions
         services.AddTransient<MovieDetailViewModel>();
         services.AddTransient<SeriesDetailViewModel>();
         services.AddTransient<FixMatchViewModel>();
+        services.AddTransient<CollectionsViewModel>();
+        services.AddTransient<CollectionViewModel>();
 
         // One LibVLC for the whole app. Creating it loads the plugins (slow the first time), so it is lazy
         // and App warms it up in the background after startup.

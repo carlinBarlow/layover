@@ -78,6 +78,9 @@
                                     AutomationProperties.Name="More actions" controls:DropDownMenu.IsEnabled="True">
                                 <Button.ContextMenu>
                                     <ContextMenu>
+                                        <MenuItem Header="Add to Flight Queue" Icon="&#xE709;" Command="{Binding AddToFlightQueueCommand}"/>
+                                        <MenuItem Header="Add to collection…" Icon="&#xE8F1;" Command="{Binding EditCollectionsCommand}"/>
+                                        <Separator/>
                                         <MenuItem Header="Fix match…" Icon="&#xE721;" Command="{Binding FixMatchCommand}"/>
                                         <MenuItem Header="Refresh details" Icon="&#xE72C;" Command="{Binding RefreshMetadataCommand}"/>
                                         <MenuItem Header="Show in folder" Icon="&#xE838;" Command="{Binding ShowInFolderCommand}"/>

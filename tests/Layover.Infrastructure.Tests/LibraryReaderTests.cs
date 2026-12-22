@@ -305,6 +305,103 @@ public sealed class LibraryReaderTests : IAsyncLifetime
         Assert.Null(await _reader.GetEpisodeAfterAsync(9999));
     }
 
+    // ---------------------------------------------------------------- v1.2: filters, collections, queue, search
+
+    [Fact]
+    public async Task Cards_carry_genres_and_when_they_were_last_played()
+    {
+        await AddMovies(@"Alpha (2001)\Alpha (2001).mkv", @"Beta (2002)\Beta (2002).mkv");
+        await AddShows(@"Show (2020)\Season 01\Show S01E01.mkv", @"Show (2020)\Season 01\Show S01E02.mkv");
+        var alpha = await IdOf<Movie>("Alpha");
+        await using (var db = _db.CreateDbContext())
+        {
+            await db.Movies.Where(m => m.Id == alpha).ExecuteUpdateAsync(u => u.SetProperty(m => m.Genres, "Drama, Crime"));
+            await db.Series.ExecuteUpdateAsync(u => u.SetProperty(s => s.Genres, "Comedy"));
+        }
+        await AddState(MediaKind.Movie, alpha, position: 30, duration: 120, played: 3);
+        var episodes = await Ids<Episode>();
+        await AddState(MediaKind.Episode, episodes[0], 0, 100, watched: true, played: 5);
+        await AddState(MediaKind.Episode, episodes[1], 0, 100, watched: false, played: 9);
+
+        var movies = (await _reader.GetMoviesAsync()).ToDictionary(m => m.Title);
+        var show = Assert.Single(await _reader.GetShowsAsync());
+
+        Assert.Equal(("Drama, Crime", true, 3), (movies["Alpha"].Genres, movies["Alpha"].IsStarted, movies["Alpha"].LastPlayedUtc!.Value.Day));
+        Assert.Equal((null, false, null), (movies["Beta"].Genres, movies["Beta"].IsStarted, movies["Beta"].LastPlayedUtc));
+        Assert.Equal(("Comedy", true, 9), (show.Genres, show.IsStarted, show.LastPlayedUtc!.Value.Day));   // started: one watched of two
+    }
+
+    [Fact]
+    public async Task Flight_queue_lists_items_in_order_with_the_time_left()
+    {
+        await AddMovies(@"Alpha (2001)\Alpha (2001).mkv", @"Beta (2002)\Beta (2002).mkv");
+        await AddShows(@"Show (2020)\Season 01\Show S01E01.mkv");
+        var (alpha, beta, episode) = (await IdOf<Movie>("Alpha"), await IdOf<Movie>("Beta"), (await Ids<Episode>())[0]);
+        await using (var db = _db.CreateDbContext())
+        {
+            await db.Movies.ExecuteUpdateAsync(u => u.SetProperty(m => m.RuntimeMinutes, 100));
+            await db.Episodes.ExecuteUpdateAsync(u => u.SetProperty(e => e.RuntimeMinutes, 45));
+        }
+        await AddState(MediaKind.Movie, beta, position: 60 * 60_000, duration: 100 * 60_000);   // 40 minutes left
+        var collections = new CollectionService(_db);
+        await collections.AddToFlightQueueAsync(LibraryItemKind.Movie, [beta]);
+        await collections.AddToFlightQueueAsync(LibraryItemKind.Episode, [episode]);
+        await collections.AddToFlightQueueAsync(LibraryItemKind.Movie, [alpha, 9999]);   // 9999 isn't in the library
+
+        var queue = await _reader.GetFlightQueueAsync();
+
+        Assert.Equal(["Beta", "Show", "Alpha"], queue.Items.Select(i => i.Title));
+        Assert.Equal(["40m left", "2001 · 1h 40m"], new[] { queue.Items[0].Subtitle, queue.Items[2].Subtitle });
+        Assert.Equal(40 + 45 + 100, queue.MinutesLeft);
+        Assert.Equal(["Beta", "Show", "Alpha"], (await _reader.GetHomeAsync()).FlightQueue.Select(i => i.Title));
+    }
+
+    [Fact]
+    public async Task Collections_count_and_show_only_what_is_still_in_the_library()
+    {
+        await AddMovies(@"Alpha (2001)\Alpha (2001).mkv", @"Beta (2002)\Beta (2002).mkv");
+        await AddShows(@"Show (2020)\Season 01\Show S01E01.mkv");
+        var (alpha, beta, show) = (await IdOf<Movie>("Alpha"), await IdOf<Movie>("Beta"), (await Ids<Series>())[0]);
+        await using (var db = _db.CreateDbContext())
+            await db.Movies.Where(m => m.Id == alpha).ExecuteUpdateAsync(u => u.SetProperty(m => m.PosterPath, @"C:\cache\alpha.jpg"));
+
+        var collections = new CollectionService(_db);
+        var mixed = await collections.CreateAsync("Mixed");
+        var empty = await collections.CreateAsync("Empty");
+        await collections.SetMembershipAsync(LibraryItemKind.Movie, alpha, [mixed]);
+        await collections.SetMembershipAsync(LibraryItemKind.Movie, beta, [mixed]);
+        await collections.SetMembershipAsync(LibraryItemKind.Series, show, [mixed]);
+        await collections.SetMembershipAsync(LibraryItemKind.Movie, 9999, [mixed]);
+        await collections.AddToFlightQueueAsync(LibraryItemKind.Movie, [alpha]);   // the queue isn't listed
+
+        var cards = await _reader.GetCollectionsAsync();
+        var detail = await _reader.GetCollectionAsync(mixed);
+
+        Assert.Equal([("Empty", 0), ("Mixed", 3)], cards.Select(c => (c.Name, c.ItemCount)));
+        Assert.Equal([@"C:\cache\alpha.jpg"], cards[1].PosterPaths);
+        Assert.Equal(["Alpha", "Beta", "Show"], detail!.Items.Select(i => i.Title).Order());
+        Assert.Equal(LibraryItemKind.Series, detail.Items.Single(i => i.Title == "Show").Kind);
+        Assert.Empty((await _reader.GetCollectionAsync(empty))!.Items);
+        Assert.Null(await _reader.GetCollectionAsync(9999));
+    }
+
+    [Fact]
+    public async Task Search_entries_cover_movies_shows_and_named_episodes()
+    {
+        await AddMovies(@"Alpha (2001)\Alpha (2001).mkv");
+        await AddShows(@"Show (2020)\Season 02\Show S02E03.mkv", @"Show (2020)\Season 02\Show S02E04.mkv");
+        var episodes = await Ids<Episode>();
+        await using (var db = _db.CreateDbContext())
+            await db.Episodes.Where(e => e.Id == episodes[0]).ExecuteUpdateAsync(u => u.SetProperty(e => e.Title, "The Heist"));
+
+        var entries = await _reader.GetSearchEntriesAsync();
+
+        Assert.Equal(["Movie Alpha 2001", "Series Show 2020", "Episode The Heist Show · S02E03"],
+                     entries.Select(e => $"{e.Kind} {e.Title} {e.Context}"));
+        var heist = entries.Single(e => e.Kind == LibraryItemKind.Episode);
+        Assert.Equal(((await Ids<Series>())[0], 2), (heist.SeriesId, heist.SeasonNumber));
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private async Task<int> EpisodeId(string show, int season, int episode)

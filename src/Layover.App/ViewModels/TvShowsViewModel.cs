@@ -1,10 +1,12 @@
 using Layover.App.Navigation;
+using Layover.App.Services;
 using Layover.App.ViewModels.Items;
 using Layover.Core.Services;
 
 namespace Layover.App.ViewModels;
 
-public sealed class TvShowsViewModel(INavigationService navigation, ILibraryReader reader) : LibraryGridViewModel(navigation)
+public sealed class TvShowsViewModel(INavigationService navigation, LibraryActions actions, ILibraryReader reader)
+    : LibraryGridViewModel(navigation, actions)
 {
     public override string PageTitle => "TV Shows";
     public override string FilterPlaceholder => "Search shows";

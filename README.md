@@ -6,8 +6,11 @@ Layover turns folders of downloaded video into a browsable poster library, in th
 
 ## Features
 
-- Library: Movies and TV Shows as poster grids with search and sorting (title, recently added, year, rating). Libraries can live on any drive, including external ones.
-- Home: Continue Watching, Next Up (the next episode of each show you're watching), Recently Added Movies and Recently Added Episodes rows.
+- Library: Movies and TV Shows as poster grids with search, filters (genre, decade, watched or not) and sorting (title, recently added, year, rating, last watched). Libraries can live on any drive, including external ones.
+- Search everything: Ctrl+K opens a search across movies, shows and episode titles that ignores accents and punctuation. Picking an episode opens its show at the right season.
+- Flight Queue: Line up movies and episodes for a trip, from any right click menu or a whole season at a time. Its total running time shows on the Collections page, and anything you finish drops off by itself.
+- Collections: Group movies and shows your own way, such as a director, a franchise or things for the kids.
+- Home: Continue Watching, Flight Queue, Next Up (the next episode of each show you're watching), Recently Added Movies and Recently Added Episodes rows.
 - Detail pages: Backdrop, poster, description, genres, rating, and the file's resolution and codecs. Show pages list every season and episode.
 - Offline metadata: Posters, backdrops, descriptions and episode details come from TMDB while online and are cached on disk. Local `poster.jpg`, `folder.jpg` and `fanart.jpg` files are used when present. A Fix Match dialog corrects wrong matches by hand.
 - Player: Full screen playback with auto hiding controls, keyboard shortcuts, track menus, subtitle timing adjustment and an "ends at" clock.
@@ -71,6 +74,7 @@ Supported video files: `.mkv`, `.mp4`, `.m4v`, `.avi`, `.mov`, `.wmv`, `.webm`, 
 
 | Key | Action |
 |---|---|
+| Ctrl+K | Search the library (in the main window) |
 | Space or K | Play or pause |
 | Left / Right | Back or forward 10 seconds |
 | J / L | Back or forward 30 seconds |

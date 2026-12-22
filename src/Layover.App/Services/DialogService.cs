@@ -2,6 +2,7 @@ using System.Windows;
 using Layover.App.ViewModels;
 using Layover.App.Views.Dialogs;
 using Layover.Core.Models;
+using Layover.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Win32;
 
@@ -23,6 +24,12 @@ public interface IDialogService
 
     /// <summary>Asks for a show's Skip Intro times. Null when cancelled; both times null when cleared.</summary>
     IntroTimes? ShowIntroTimes(string showTitle, long? startMs, long? endMs);
+
+    /// <summary>Picks collections for a movie or show. Null when cancelled.</summary>
+    CollectionsResult? ShowCollections(string title, IReadOnlyList<CollectionChoice> choices);
+
+    /// <summary>Asks for one line of text. Null when cancelled; never empty otherwise.</summary>
+    string? PromptText(string title, string heading, string initial, string okText);
 }
 
 public sealed class DialogService(IServiceProvider services) : IDialogService
@@ -57,6 +64,18 @@ public sealed class DialogService(IServiceProvider services) : IDialogService
     public IntroTimes? ShowIntroTimes(string showTitle, long? startMs, long? endMs)
     {
         var dialog = new IntroDialog(showTitle, startMs, endMs) { Owner = Owner };
+        return dialog.ShowDialog() == true ? dialog.Result : null;
+    }
+
+    public CollectionsResult? ShowCollections(string title, IReadOnlyList<CollectionChoice> choices)
+    {
+        var dialog = new CollectionsDialog(title, choices) { Owner = Owner };
+        return dialog.ShowDialog() == true ? dialog.Result : null;
+    }
+
+    public string? PromptText(string title, string heading, string initial, string okText)
+    {
+        var dialog = new TextPromptDialog(title, heading, initial, okText) { Owner = Owner };
         return dialog.ShowDialog() == true ? dialog.Result : null;
     }
 }

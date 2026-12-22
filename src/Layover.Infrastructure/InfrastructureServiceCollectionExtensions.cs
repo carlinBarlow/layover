@@ -40,6 +40,9 @@ public static class InfrastructureServiceCollectionExtensions
         // Watch progress, and movie tech info (the app registers the IMediaProbe it needs)
         services.AddSingleton<IPlaybackStateService, PlaybackStateService>();
         services.AddSingleton<IMediaInfoService, MediaInfoService>();
+
+        // Collections and the Flight Queue
+        services.AddSingleton<ICollectionService, CollectionService>();
         return services;
     }
 }

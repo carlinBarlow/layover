@@ -157,11 +157,29 @@
 
     <!-- ===== Poster card (160 x 240 image, title, subtitle) ===== -->
 
+    <!-- Right click: Flight Queue (movies), collections, and on a collection page, remove. Tag carries the page's
+         view model (its Actions, and RemoveItemCommand on collection pages). -->
     <DataTemplate x:Key="PosterCardTemplate" DataType="{x:Type items:PosterItemViewModel}">
         <Button Style="{StaticResource CardButton}" Width="160" Margin="8,8,8,12"
                 AutomationProperties.Name="{Binding Title}"
+                Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                 Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                 CommandParameter="{Binding}">
+            <Button.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="Add to Flight Queue" Icon="&#xE709;"
+                              Command="{Binding PlacementTarget.Tag.Actions.AddToFlightQueueCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding}"
+                              Visibility="{Binding IsMovie, Converter={StaticResource BoolToVisibility}}"/>
+                    <MenuItem Header="Add to collection…" Icon="&#xE8F1;"
+                              Command="{Binding PlacementTarget.Tag.Actions.EditCollectionsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding}"/>
+                    <MenuItem Header="Remove from this collection" Icon="&#xE738;"
+                              Command="{Binding PlacementTarget.Tag.RemoveItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding}"
+                              Visibility="{Binding PlacementTarget.Tag.CanRemoveItems, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"/>
+                </ContextMenu>
+            </Button.ContextMenu>
             <StackPanel>
                 <Border Height="240" CornerRadius="8" ClipToBounds="True">
                     <Border.Clip>
@@ -204,29 +222,8 @@
         </Button>
     </DataTemplate>
 
-    <!-- ===== Wide card (280 x 158, 16:9): Continue Watching and episodes ===== -->
-
-    <!-- A click plays. Tag carries the page's view model to the context menu, which sits outside the visual
-         tree and can't find it with an ancestor binding. -->
-    <DataTemplate x:Key="WideCardTemplate" DataType="{x:Type items:WideItemViewModel}">
-        <Button Style="{StaticResource CardButton}" Width="280" Margin="8,8,8,12"
-                AutomationProperties.Name="{Binding Title}"
-                Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                CommandParameter="{Binding}">
-            <Button.ContextMenu>
-                <ContextMenu>
-                    <MenuItem Header="{Binding PlayLabel}" Icon="&#xE768;"
-                              Command="{Binding PlacementTarget.Tag.OpenCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                              CommandParameter="{Binding}"/>
-                    <MenuItem Header="{Binding DetailsLabel}" Icon="&#xE8A7;"
-                              Command="{Binding PlacementTarget.Tag.ShowDetailsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                              CommandParameter="{Binding}"/>
-                    <MenuItem Header="Mark as watched" Icon="&#xE73E;"
-                              Command="{Binding PlacementTarget.Tag.MarkWatchedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                              CommandParameter="{Binding}"/>
-                </ContextMenu>
-            </Button.ContextMenu>
+    <!-- What a wide card shows: image, progress, title and subtitle -->
+    <DataTemplate x:Key="WideCardFace" DataType="{x:Type items:WideItemViewModel}">
             <StackPanel>
                 <Border Height="158" CornerRadius="8">
                     <Border.Clip>
@@ -253,8 +250,68 @@
                 <TextBlock Text="{Binding Subtitle}" Margin="2,2,2,0" FontSize="12" TextTrimming="CharacterEllipsis"
                            Foreground="{StaticResource TextSecondaryBrush}" ToolTip="{Binding Subtitle}"/>
             </StackPanel>
+    </DataTemplate>
+
+    <!-- ===== Wide card (280 x 158, 16:9): Continue Watching and episodes ===== -->
+
+    <!-- A click plays. Tag carries the page's view model to the context menu, which sits outside the visual
+         tree and can't find it with an ancestor binding. -->
+    <DataTemplate x:Key="WideCardTemplate" DataType="{x:Type items:WideItemViewModel}">
+        <Button Style="{StaticResource CardButton}" Width="280" Margin="8,8,8,12"
+                AutomationProperties.Name="{Binding Title}"
+                Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                CommandParameter="{Binding}" Content="{Binding}" ContentTemplate="{StaticResource WideCardFace}">
+            <Button.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="{Binding PlayLabel}" Icon="&#xE768;"
+                              Command="{Binding PlacementTarget.Tag.OpenCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding}"/>
+                    <MenuItem Header="{Binding DetailsLabel}" Icon="&#xE8A7;"
+                              Command="{Binding PlacementTarget.Tag.ShowDetailsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding}"/>
+                    <MenuItem Header="Add to Flight Queue" Icon="&#xE709;"
+                              Command="{Binding PlacementTarget.Tag.Actions.AddToFlightQueueCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding}"/>
+                    <MenuItem Header="Mark as watched" Icon="&#xE73E;"
+                              Command="{Binding PlacementTarget.Tag.MarkWatchedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding}"/>
+                </ContextMenu>
+            </Button.ContextMenu>
         </Button>
     </DataTemplate>
+
+    <!-- A Flight Queue card: same face, a click plays, and the menu reorders or removes. Everything goes through
+         the page's Actions, so Home and the Collections page share it. -->
+    <DataTemplate x:Key="QueueCardTemplate" DataType="{x:Type items:WideItemViewModel}">
+        <Button Style="{StaticResource CardButton}" Width="280" Margin="8,8,8,12"
+                AutomationProperties.Name="{Binding Title}"
+                Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                Command="{Binding DataContext.Actions.PlayCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                CommandParameter="{Binding}" Content="{Binding}" ContentTemplate="{StaticResource WideCardFace}">
+            <Button.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="{Binding PlayLabel}" Icon="&#xE768;"
+                              Command="{Binding PlacementTarget.Tag.Actions.PlayCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding}"/>
+                    <MenuItem Header="{Binding DetailsLabel}" Icon="&#xE8A7;"
+                              Command="{Binding PlacementTarget.Tag.Actions.ShowDetailsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding}"/>
+                    <Separator/>
+                    <MenuItem Header="Move earlier" Icon="&#xE76B;"
+                              Command="{Binding PlacementTarget.Tag.Actions.MoveEarlierCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding}"/>
+                    <MenuItem Header="Move later" Icon="&#xE76C;"
+                              Command="{Binding PlacementTarget.Tag.Actions.MoveLaterCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding}"/>
+                    <MenuItem Header="Remove from Flight Queue" Icon="&#xE738;"
+                              Command="{Binding PlacementTarget.Tag.Actions.RemoveFromFlightQueueCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding}"/>
+                </ContextMenu>
+            </Button.ContextMenu>
+        </Button>
+    </DataTemplate>
+
 
     <!-- Round arrow over the edge of a PosterRow -->
     <Style x:Key="RowArrowButton" TargetType="Button" BasedOn="{StaticResource IconButton}">

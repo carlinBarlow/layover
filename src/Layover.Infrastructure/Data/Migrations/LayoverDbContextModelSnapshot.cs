@@ -17,6 +17,60 @@ namespace Layover.Infrastructure.Data.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
+            modelBuilder.Entity("Layover.Core.Models.Collection", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsFlightQueue")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .UseCollation("NOCASE");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Collections");
+                });
+
+            modelBuilder.Entity("Layover.Core.Models.CollectionItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("AddedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("CollectionId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("MediaId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Kind", "MediaId");
+
+                    b.HasIndex("CollectionId", "Kind", "MediaId")
+                        .IsUnique();
+
+                    b.ToTable("CollectionItems");
+                });
+
             modelBuilder.Entity("Layover.Core.Models.Episode", b =>
                 {
                     b.Property<int>("Id")
@@ -357,6 +411,15 @@ namespace Layover.Infrastructure.Data.Migrations
                     b.ToTable("Series");
                 });
 
+            modelBuilder.Entity("Layover.Core.Models.CollectionItem", b =>
+                {
+                    b.HasOne("Layover.Core.Models.Collection", null)
+                        .WithMany("Items")
+                        .HasForeignKey("CollectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Layover.Core.Models.Episode", b =>
                 {
                     b.HasOne("Layover.Core.Models.Season", "Season")
@@ -405,6 +468,11 @@ namespace Layover.Infrastructure.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("LibraryFolder");
+                });
+
+            modelBuilder.Entity("Layover.Core.Models.Collection", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("Layover.Core.Models.Season", b =>

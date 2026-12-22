@@ -11,5 +11,7 @@
     <DataTemplate DataType="{x:Type vm:MovieDetailViewModel}"><views:MovieDetailView/></DataTemplate>
     <DataTemplate DataType="{x:Type vm:SeriesDetailViewModel}"><views:SeriesDetailView/></DataTemplate>
     <DataTemplate DataType="{x:Type vm:SettingsViewModel}"><views:SettingsView/></DataTemplate>
+    <DataTemplate DataType="{x:Type vm:CollectionsViewModel}"><views:CollectionsView/></DataTemplate>
+    <DataTemplate DataType="{x:Type vm:CollectionViewModel}"><views:LibraryGridView/></DataTemplate>
 
 </ResourceDictionary>

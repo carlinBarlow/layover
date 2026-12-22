@@ -23,7 +23,34 @@ public interface ILibraryReader
 
     /// <summary>The episode after this one, for auto play (see <see cref="NextUp.After"/>). Null after the last one.</summary>
     Task<UpNextInfo?> GetEpisodeAfterAsync(int episodeId, CancellationToken ct = default);
+
+    /// <summary>The Flight Queue in order, as wide cards, with the time left to watch all of it.</summary>
+    Task<FlightQueueInfo> GetFlightQueueAsync(CancellationToken ct = default);
+
+    /// <summary>The user's collections (not the Flight Queue), by name.</summary>
+    Task<IReadOnlyList<CollectionCardInfo>> GetCollectionsAsync(CancellationToken ct = default);
+
+    /// <summary>A collection's movies and shows. Null if it was deleted.</summary>
+    Task<CollectionDetailInfo?> GetCollectionAsync(int id, CancellationToken ct = default);
+
+    /// <summary>Every movie, show and episode title, for global search (<see cref="LibrarySearch"/>).</summary>
+    Task<IReadOnlyList<SearchEntry>> GetSearchEntriesAsync(CancellationToken ct = default);
 }
+
+/// <param name="MinutesLeft">Time left across the queue: runtimes minus progress. Items with no known runtime count as 0.</param>
+public record FlightQueueInfo(IReadOnlyList<WideCardInfo> Items, int MinutesLeft);
+
+/// <param name="PosterPaths">Up to four posters from the collection, for its cover.</param>
+public record CollectionCardInfo(int Id, string Name, int ItemCount, IReadOnlyList<string> PosterPaths);
+
+public record CollectionDetailInfo(int Id, string Name, IReadOnlyList<PosterCardInfo> Items);
+
+/// <summary>One searchable title.</summary>
+/// <param name="Title">The movie or show title; for an episode, its own title (or "Episode 3").</param>
+/// <param name="Context">The year for movies and shows; "Show · S01E02" for an episode.</param>
+/// <param name="SeriesId">The episode's show.</param>
+public record SearchEntry(LibraryItemKind Kind, int Id, string Title, string? Context, string? ImagePath,
+                          int? SeriesId = null, int SeasonNumber = 0);
 
 /// <param name="Title">The movie title, or the show title for an episode.</param>
 /// <param name="Subtitle">"S01E02 · Pilot" for an episode; null for a movie.</param>
@@ -40,9 +67,13 @@ public enum LibraryItemKind { Movie, Series, Episode }
 
 /// <summary>A portrait card in a grid or row.</summary>
 /// <param name="EpisodeCount">Episodes on disk, for shows; 0 for movies.</param>
+/// <param name="Genres">"Action, Drama", from TMDB.</param>
+/// <param name="IsStarted">A movie with a resume point, or a show with any episode watched or started.</param>
+/// <param name="LastPlayedUtc">When it (or, for a show, any episode) was last played; null if never.</param>
 public record PosterCardInfo(
     LibraryItemKind Kind, int Id, string Title, string SortTitle, int? Year, string? PosterPath, double? Rating,
-    DateTime DateAddedUtc, bool IsUnavailable, bool IsWatched, double Progress, int EpisodeCount);
+    DateTime DateAddedUtc, bool IsUnavailable, bool IsWatched, double Progress, int EpisodeCount,
+    string? Genres = null, bool IsStarted = false, DateTime? LastPlayedUtc = null);
 
 /// <summary>A 16:9 card: Continue Watching and Recently Added Episodes.</summary>
 /// <param name="Id">Movie or episode id.</param>
@@ -52,10 +83,12 @@ public record WideCardInfo(
     double Progress, bool IsUnavailable);
 
 /// <param name="HasLibraries">False on first launch, before any folder is added.</param>
+/// <param name="FlightQueue">The Flight Queue, in order.</param>
 /// <param name="NextUp">For each show being watched, the next unwatched episode (shows with one in progress are in Continue Watching instead).</param>
 public record HomeInfo(
     bool HasLibraries, IReadOnlyList<WideCardInfo> ContinueWatching, IReadOnlyList<WideCardInfo> NextUp,
-    IReadOnlyList<PosterCardInfo> RecentMovies, IReadOnlyList<WideCardInfo> RecentEpisodes);
+    IReadOnlyList<PosterCardInfo> RecentMovies, IReadOnlyList<WideCardInfo> RecentEpisodes,
+    IReadOnlyList<WideCardInfo> FlightQueue);
 
 public record MovieDetailInfo(
     int Id, string Title, string? OriginalTitle, int? Year, string? Overview, string? Tagline, int? RuntimeMinutes,

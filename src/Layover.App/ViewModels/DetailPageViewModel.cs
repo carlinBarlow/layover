@@ -51,9 +51,12 @@ public abstract partial class DetailPageViewModel : ObservableObject, INavigatio
 
     public async Task OnNavigatedToAsync(object? parameter)
     {
-        if (parameter is int id) ItemId = id;
+        if (ItemIdFrom(parameter) is { } id) ItemId = id;
         await ReloadAsync();
     }
+
+    /// <summary>The item id from the navigation parameter: a plain id here; the show page also takes a season.</summary>
+    protected virtual int? ItemIdFrom(object? parameter) => parameter as int?;
 
     protected abstract Task ReloadAsync();
 

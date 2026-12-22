@@ -41,6 +41,7 @@ public sealed class PlaybackStateService(IDbContextFactory<LayoverDbContext> dbF
             await using var db = await dbFactory.CreateDbContextAsync();
             var existing = await db.PlaybackStates.Where(p => p.Kind == kind && mediaIds.Contains(p.MediaId))
                                    .ToDictionaryAsync(p => p.MediaId);
+            var newlyWatched = new List<int>();
             foreach (var id in mediaIds.Distinct())
             {
                 if (!existing.TryGetValue(id, out var state))
@@ -49,8 +50,10 @@ public sealed class PlaybackStateService(IDbContextFactory<LayoverDbContext> dbF
                     state = new PlaybackState { Kind = kind, MediaId = id };
                     db.PlaybackStates.Add(state);
                 }
+                if (watched && !state.IsWatched) newlyWatched.Add(id);
                 PlaybackRules.SetWatched(state, watched);
             }
+            if (newlyWatched.Count > 0) await LeaveFlightQueueAsync(db, kind, newlyWatched);
             await db.SaveChangesAsync();
         }
         finally
@@ -89,12 +92,25 @@ public sealed class PlaybackStateService(IDbContextFactory<LayoverDbContext> dbF
                 state = new PlaybackState { Kind = kind, MediaId = mediaId };
                 db.PlaybackStates.Add(state);
             }
+            // Only the moment it becomes watched: something already watched and queued again for a rewatch stays
+            var wasWatched = state.IsWatched;
             change(state);
+            if (state.IsWatched && !wasWatched) await LeaveFlightQueueAsync(db, kind, [mediaId]);
             await db.SaveChangesAsync();
         }
         finally
         {
             _writeLock.Release();
         }
+    }
+
+    /// <summary>Finished items drop out of the Flight Queue, in the same save that marks them watched.</summary>
+    private static async Task LeaveFlightQueueAsync(LayoverDbContext db, MediaKind kind, IReadOnlyCollection<int> mediaIds)
+    {
+        var itemKind = kind == MediaKind.Movie ? LibraryItemKind.Movie : LibraryItemKind.Episode;
+        var queued = await db.CollectionItems
+            .Where(i => i.Kind == itemKind && mediaIds.Contains(i.MediaId) && db.Collections.Any(c => c.Id == i.CollectionId && c.IsFlightQueue))
+            .ToListAsync();
+        db.CollectionItems.RemoveRange(queued);
     }
 }

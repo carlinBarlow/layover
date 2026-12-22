@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Messaging;
 using Layover.App.Messages;
 using Layover.App.Navigation;
 using Layover.App.Playback;
+using Layover.App.Services;
 using Layover.App.ViewModels.Items;
 using Layover.Core.Services;
 
@@ -18,18 +19,28 @@ public partial class HomeViewModel : ObservableObject, INavigationAware
     private readonly IPlaybackStateService _playback;
 
     public HomeViewModel(ILibraryReader reader, INavigationService navigation, IPlaybackLauncher player,
-                         IPlaybackStateService playback)
+                         IPlaybackStateService playback, LibraryActions actions)
     {
         _reader = reader;
         _navigation = navigation;
         _player = player;
         _playback = playback;
+        Actions = actions;
         WeakReferenceMessenger.Default.Register<HomeViewModel, LibraryChangedMessage>(this, static (vm, msg) => { _ = vm.LoadAsync(); });
     }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasContinueWatching))]
     private IReadOnlyList<WideItemViewModel> _continueWatching = [];
+
+    /// <summary>Flight Queue and collection actions for the cards' right click menus.</summary>
+    public LibraryActions Actions { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasFlightQueue))]
+    private IReadOnlyList<WideItemViewModel> _flightQueue = [];
+
+    public bool HasFlightQueue => FlightQueue.Count > 0;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasNextUp))]
@@ -66,10 +77,11 @@ public partial class HomeViewModel : ObservableObject, INavigationAware
         var home = await _reader.GetHomeAsync();
         ContinueWatching = home.ContinueWatching.Select(c => new WideItemViewModel(c)).ToList();
         NextUp = home.NextUp.Select(c => new WideItemViewModel(c)).ToList();
+        FlightQueue = home.FlightQueue.Select(c => new WideItemViewModel(c)).ToList();
         RecentMovies = home.RecentMovies.Select(c => new PosterItemViewModel(c)).ToList();
         RecentEpisodes = home.RecentEpisodes.Select(c => new WideItemViewModel(c)).ToList();
 
-        var anything = HasContinueWatching || HasNextUp || HasRecentMovies || HasRecentEpisodes;
+        var anything = HasContinueWatching || HasFlightQueue || HasNextUp || HasRecentMovies || HasRecentEpisodes;
         ShowGetStarted = !home.HasLibraries;
         ShowNothingYet = home.HasLibraries && !anything;
         ShowRows = anything;

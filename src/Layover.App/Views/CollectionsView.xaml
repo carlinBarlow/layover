@@ -1,0 +1,112 @@
+<UserControl x:Class="Layover.App.Views.CollectionsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Layover.App.Controls">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+        <!-- Inset by 32 with cards carrying an 8 margin, like Home, so card edges line up with the 40 page margin -->
+        <StackPanel Margin="32,32,24,24">
+            <TextBlock Text="Collections" Style="{StaticResource PageTitle}" Margin="8,0,0,20"/>
+
+            <!-- ===== Flight Queue ===== -->
+            <Grid Margin="8,0,16,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="&#xE709;" Style="{StaticResource IconText}" FontSize="18" VerticalAlignment="Center"
+                               Foreground="{StaticResource AccentBrush}" Margin="0,2,10,0"/>
+                    <TextBlock Text="Flight Queue" Style="{StaticResource SectionTitle}" Margin="0"/>
+                    <TextBlock Text="{Binding QueueSummary}" Style="{StaticResource MetaText}" FontSize="14"
+                               VerticalAlignment="Center" Margin="14,3,0,0"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal"
+                            Visibility="{Binding HasQueue, Converter={StaticResource BoolToVisibility}}">
+                    <Button Style="{StaticResource GhostButton}" Content="Clear" Command="{Binding ClearQueueCommand}"
+                            AutomationProperties.Name="Clear Flight Queue"/>
+                    <Button Style="{StaticResource PrimaryButton}" Margin="10,0,0,0" Padding="20,8"
+                            Command="{Binding PlayQueueCommand}" AutomationProperties.Name="Play Flight Queue">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE768;" Style="{StaticResource IconText}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock Text="Play"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <ItemsControl ItemsSource="{Binding Queue}" ItemTemplate="{StaticResource QueueCardTemplate}" Focusable="False"
+                          Visibility="{Binding HasQueue, Converter={StaticResource BoolToVisibility}}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
+            <Border Style="{StaticResource Card}" Margin="8,8,16,0" HorizontalAlignment="Left" MaxWidth="640"
+                    Visibility="{Binding HasQueue, Converter={StaticResource InverseBoolToVisibility}}">
+                <TextBlock Style="{StaticResource MetaText}" FontSize="14" TextWrapping="Wrap" LineHeight="22"
+                           Text="Line up movies and episodes for your next trip. Right click a movie or episode and choose Add to Flight Queue, or add a whole season from its show page. Anything you finish drops off by itself."/>
+            </Border>
+
+            <!-- ===== Your collections ===== -->
+            <Grid Margin="8,40,16,4">
+                <TextBlock Text="Your collections" Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center"/>
+                <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Right" Command="{Binding NewCollectionCommand}"
+                        AutomationProperties.Name="New collection">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE710;" Style="{StaticResource IconText}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock Text="New collection"/>
+                    </StackPanel>
+                </Button>
+            </Grid>
+
+            <ItemsControl x:Name="CollectionList" ItemsSource="{Binding CollectionCards}" Focusable="False"
+                          Visibility="{Binding HasCollections, Converter={StaticResource BoolToVisibility}}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Button Style="{StaticResource CardButton}" Width="160" Margin="8,8,8,12" AutomationProperties.Name="{Binding Name}"
+                                Command="{Binding DataContext.OpenCollectionCommand, ElementName=CollectionList}" CommandParameter="{Binding}">
+                            <StackPanel>
+                                <Border Height="240" CornerRadius="8">
+                                    <Border.Clip>
+                                        <RectangleGeometry Rect="0,0,160,240" RadiusX="8" RadiusY="8"/>
+                                    </Border.Clip>
+                                    <Grid>
+                                        <Border Style="{StaticResource CardPlaceholder}">
+                                            <TextBlock Text="&#xE8F1;" Style="{StaticResource IconText}" FontSize="32"
+                                                       Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <Image controls:ImageLoader.Path="{Binding Poster1}" controls:ImageLoader.DecodeWidth="320" Stretch="UniformToFill"
+                                               Visibility="{Binding HasSinglePoster, Converter={StaticResource BoolToVisibility}}"/>
+                                        <UniformGrid Rows="2" Columns="2" Background="{StaticResource SurfaceRaisedBrush}"
+                                                     Visibility="{Binding HasMosaic, Converter={StaticResource BoolToVisibility}}">
+                                            <Image controls:ImageLoader.Path="{Binding Poster1}" controls:ImageLoader.DecodeWidth="160" Stretch="UniformToFill"/>
+                                            <Image controls:ImageLoader.Path="{Binding Poster2}" controls:ImageLoader.DecodeWidth="160" Stretch="UniformToFill"/>
+                                            <Image controls:ImageLoader.Path="{Binding Poster3}" controls:ImageLoader.DecodeWidth="160" Stretch="UniformToFill"/>
+                                            <Image controls:ImageLoader.Path="{Binding Poster4}" controls:ImageLoader.DecodeWidth="160" Stretch="UniformToFill"/>
+                                        </UniformGrid>
+                                    </Grid>
+                                </Border>
+                                <TextBlock Text="{Binding Name}" Margin="2,8,2,0" FontSize="14" TextTrimming="CharacterEllipsis"
+                                           Foreground="{StaticResource TextPrimaryBrush}" ToolTip="{Binding Name}"/>
+                                <TextBlock Text="{Binding CountText}" Margin="2,2,2,0" FontSize="12"
+                                           Foreground="{StaticResource TextSecondaryBrush}"/>
+                            </StackPanel>
+                        </Button>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Border Style="{StaticResource Card}" Margin="8,8,16,0" HorizontalAlignment="Left" MaxWidth="640"
+                    Visibility="{Binding HasCollections, Converter={StaticResource InverseBoolToVisibility}}">
+                <TextBlock Style="{StaticResource MetaText}" FontSize="14" TextWrapping="Wrap" LineHeight="22"
+                           Text="Group movies and shows your own way: a director, a franchise, things for the kids. Start one here, or right click any poster and choose Add to collection."/>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

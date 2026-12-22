@@ -10,12 +10,37 @@ using Microsoft.Extensions.Logging;
 
 namespace Layover.App.ViewModels;
 
+/// <summary>Opens a show page at a particular season.</summary>
+public sealed record SeriesPageRequest(int SeriesId, int SeasonNumber);
+
 /// <summary>The show page: header like the movie page, season chips, and the selected season's episodes.</summary>
 public partial class SeriesDetailViewModel(ILibraryReader reader, IMetadataService metadata, IDialogService dialogs,
                                            IPlaybackLauncher player, IPlaybackStateService playback,
-                                           ILogger<SeriesDetailViewModel> log)
+                                           LibraryActions actions, ILogger<SeriesDetailViewModel> log)
     : DetailPageViewModel(metadata, dialogs, log)
 {
+    /// <summary>For the episode rows' right click menu (Add to Flight Queue).</summary>
+    public LibraryActions Actions => actions;
+
+    // ------------------------------------------------------------------ flight queue and collections
+
+    /// <summary>"Add Season 2 to Flight Queue".</summary>
+    public string SeasonQueueText => SelectedSeason is { } s ? $"Add {s.Name} to Flight Queue" : "Add season to Flight Queue";
+
+    /// <summary>Queues the selected season's unwatched episodes in order (all of them if every one is watched).</summary>
+    [RelayCommand]
+    private Task AddSeasonToFlightQueue()
+    {
+        if (SelectedSeason is not { Episodes.Count: > 0 } season) return Task.CompletedTask;
+        var unwatched = season.Episodes.Where(e => !e.IsWatched).ToList();
+        var episodes = (unwatched.Count > 0 ? unwatched : season.Episodes).OrderBy(e => e.EpisodeNumber).Select(e => e.Id).ToList();
+        return actions.AddToFlightQueueAsync(LibraryItemKind.Episode, episodes);
+    }
+
+    [RelayCommand]
+    private Task EditCollections() =>
+        Series is { } s ? actions.EditCollectionsAsync(LibraryItemKind.Series, s.Id, s.Title) : Task.CompletedTask;
+
     /// <summary>Plays the episode, resuming where it was left off.</summary>
     [RelayCommand]
     private Task PlayEpisode(EpisodeItemViewModel? episode) =>
@@ -26,7 +51,7 @@ public partial class SeriesDetailViewModel(ILibraryReader reader, IMetadataServi
     private SeriesDetailInfo? _series;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Episodes), nameof(IsSeasonWatched), nameof(SeasonWatchedText))]
+    [NotifyPropertyChangedFor(nameof(Episodes), nameof(IsSeasonWatched), nameof(SeasonWatchedText), nameof(SeasonQueueText))]
     private SeasonInfo? _selectedSeason;
 
     // ------------------------------------------------------------------ next episode
@@ -120,10 +145,21 @@ public partial class SeriesDetailViewModel(ILibraryReader reader, IMetadataServi
 
     partial void OnSeriesChanged(SeriesDetailInfo? value) => OnPropertyChanged(string.Empty);
 
+    private int? _openAtSeason;
+
+    /// <summary>A show id, or a <see cref="SeriesPageRequest"/> to open at a season (from search).</summary>
+    protected override int? ItemIdFrom(object? parameter)
+    {
+        if (parameter is not SeriesPageRequest request) return base.ItemIdFrom(parameter);
+        _openAtSeason = request.SeasonNumber;
+        return request.SeriesId;
+    }
+
     protected override async Task ReloadAsync()
     {
         // Keep the same season selected across a reload (after Fix match, say)
-        var keepSeason = SelectedSeason?.SeasonNumber;
+        var keepSeason = _openAtSeason ?? SelectedSeason?.SeasonNumber;
+        _openAtSeason = null;
         Series = await reader.GetSeriesAsync(ItemId);
         IsGone = Series is null;
         SelectedSeason = Seasons.FirstOrDefault(s => s.SeasonNumber == keepSeason) ?? Seasons.FirstOrDefault();

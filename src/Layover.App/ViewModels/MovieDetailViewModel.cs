@@ -13,9 +13,17 @@ namespace Layover.App.ViewModels;
 /// <summary>The movie page: backdrop, poster, details and actions.</summary>
 public partial class MovieDetailViewModel(ILibraryReader reader, IMetadataService metadata, IDialogService dialogs,
                                           IPlaybackLauncher player, IMediaInfoService mediaInfo, IPlaybackStateService playback,
-                                          ILogger<MovieDetailViewModel> log)
+                                          LibraryActions actions, ILogger<MovieDetailViewModel> log)
     : DetailPageViewModel(metadata, dialogs, log)
 {
+    [RelayCommand]
+    private Task AddToFlightQueue() =>
+        Movie is { } m ? actions.AddToFlightQueueAsync(LibraryItemKind.Movie, [m.Id]) : Task.CompletedTask;
+
+    [RelayCommand]
+    private Task EditCollections() =>
+        Movie is { } m ? actions.EditCollectionsAsync(LibraryItemKind.Movie, m.Id, m.Title) : Task.CompletedTask;
+
     /// <summary>Null until loaded. Every display property below derives from it.</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(PlayCommand), nameof(StartOverCommand))]

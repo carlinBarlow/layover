@@ -55,6 +55,9 @@
                                         AutomationProperties.Name="More actions" controls:DropDownMenu.IsEnabled="True">
                                     <Button.ContextMenu>
                                         <ContextMenu>
+                                            <MenuItem Header="{Binding SeasonQueueText}" Icon="&#xE709;" Command="{Binding AddSeasonToFlightQueueCommand}"/>
+                                            <MenuItem Header="Add to collection…" Icon="&#xE8F1;" Command="{Binding EditCollectionsCommand}"/>
+                                            <Separator/>
                                             <MenuItem Header="{Binding SeasonWatchedText}" Icon="&#xE73E;" Command="{Binding ToggleSeasonWatchedCommand}"/>
                                             <MenuItem Header="{Binding IntroMenuText}" Icon="&#xE893;" Command="{Binding SetIntroCommand}"/>
                                             <Separator/>
@@ -87,7 +90,21 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Button Style="{StaticResource RowButton}" AutomationProperties.Name="{Binding PlayName}"
+                                        Tag="{Binding DataContext, ElementName=EpisodeList}"
                                         Command="{Binding DataContext.PlayEpisodeCommand, ElementName=EpisodeList}" CommandParameter="{Binding}">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="{Binding PlayName}" Icon="&#xE768;"
+                                                      Command="{Binding PlacementTarget.Tag.PlayEpisodeCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                      CommandParameter="{Binding}"/>
+                                            <MenuItem Header="Add to Flight Queue" Icon="&#xE709;"
+                                                      Command="{Binding PlacementTarget.Tag.Actions.AddToFlightQueueCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                      CommandParameter="{Binding}"/>
+                                            <MenuItem Header="{Binding WatchedToggleText}" Icon="&#xE73E;"
+                                                      Command="{Binding PlacementTarget.Tag.ToggleEpisodeWatchedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                      CommandParameter="{Binding}"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto"/>

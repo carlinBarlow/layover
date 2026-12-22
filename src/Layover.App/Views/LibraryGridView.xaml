@@ -15,19 +15,46 @@
         <StackPanel Orientation="Horizontal">
             <TextBlock Text="{Binding PageTitle}" Style="{StaticResource PageTitle}" Margin="0,0,16,16"/>
             <TextBlock Text="{Binding CountText}" Style="{StaticResource MetaText}" FontSize="15" Margin="0,14,0,0"/>
+            <!-- Collection pages: rename, delete -->
+            <Button Style="{StaticResource IconButton}" Content="&#xE712;" Width="40" Height="40" Margin="16,0,0,12"
+                    VerticalAlignment="Center" Background="{StaticResource SurfaceRaisedBrush}" ToolTip="More"
+                    AutomationProperties.Name="More actions" controls:DropDownMenu.IsEnabled="True"
+                    Visibility="{Binding HasPageActions, Converter={StaticResource BoolToVisibility}}">
+                <Button.ContextMenu>
+                    <ContextMenu ItemsSource="{Binding PageActions}">
+                        <ContextMenu.ItemContainerStyle>
+                            <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                                <Setter Property="Header" Value="{Binding Label}"/>
+                                <Setter Property="Icon" Value="{Binding Glyph}"/>
+                                <Setter Property="Command" Value="{Binding Command}"/>
+                            </Style>
+                        </ContextMenu.ItemContainerStyle>
+                    </ContextMenu>
+                </Button.ContextMenu>
+            </Button>
         </StackPanel>
 
-        <!-- Filter and sort (left aligned: the scan pill lives top right) -->
+        <!-- Search, filters and sort (left aligned: the scan pill lives top right) -->
         <WrapPanel Grid.Row="1" Margin="0,0,40,12"
                    Visibility="{Binding ShowGrid, Converter={StaticResource BoolToVisibility}}">
-            <TextBox Style="{StaticResource SearchBox}" Width="300" Margin="0,0,20,8" VerticalAlignment="Top"
+            <TextBox Style="{StaticResource SearchBox}" Width="260" Margin="0,0,12,8" VerticalAlignment="Top"
                      Tag="{Binding FilterPlaceholder}" AutomationProperties.Name="{Binding FilterPlaceholder}"
                      Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged, Delay=150}">
                 <TextBox.InputBindings>
                     <KeyBinding Key="Escape" Command="{Binding ClearFilterCommand}"/>
                 </TextBox.InputBindings>
             </TextBox>
-            <ListBox Style="{StaticResource ChipList}" VerticalAlignment="Center" Margin="0,2,0,0"
+            <ComboBox Width="160" Margin="0,0,12,8" VerticalAlignment="Top" AutomationProperties.Name="Genre"
+                      ItemsSource="{Binding GenreOptions}" SelectedItem="{Binding SelectedGenre}"
+                      Visibility="{Binding HasGenres, Converter={StaticResource BoolToVisibility}}"/>
+            <ComboBox Width="130" Margin="0,0,12,8" VerticalAlignment="Top" AutomationProperties.Name="Decade"
+                      ItemsSource="{Binding DecadeOptions}" SelectedItem="{Binding SelectedDecade}"/>
+            <ComboBox Width="130" Margin="0,0,12,8" VerticalAlignment="Top" AutomationProperties.Name="Watched"
+                      ItemsSource="{Binding WatchedOptions}" SelectedItem="{Binding SelectedWatched}"/>
+            <Button Style="{StaticResource GhostButton}" Content="Clear filters" Margin="0,0,20,8" VerticalAlignment="Top"
+                    Command="{Binding ClearFiltersCommand}"
+                    Visibility="{Binding HasActiveFilters, Converter={StaticResource BoolToVisibility}}"/>
+            <ListBox Style="{StaticResource ChipList}" VerticalAlignment="Center" Margin="8,2,0,8"
                      ItemsSource="{Binding SortOptions}" SelectedItem="{Binding Sort}"
                      AutomationProperties.Name="Sort by"/>
         </WrapPanel>
@@ -48,13 +75,13 @@
         <controls:EmptyState Grid.Row="2" Margin="0,0,40,40"
                              Visibility="{Binding ShowEmptyLibrary, Converter={StaticResource BoolToVisibility}}"
                              Glyph="{Binding EmptyGlyph}" Title="{Binding EmptyTitle}" Message="{Binding EmptyMessage}"
-                             ActionText="Open Settings"
+                             ActionText="{Binding EmptyActionText}"
                              ActionCommand="{Binding DataContext.GoSettingsCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
 
         <controls:EmptyState Grid.Row="2" Margin="0,0,40,40"
                              Visibility="{Binding ShowNoMatches, Converter={StaticResource BoolToVisibility}}"
-                             Glyph="&#xE721;" Title="Nothing matches your search"
-                             Message="Check the spelling, or clear the search to see everything."
-                             ActionText="Clear search" ActionCommand="{Binding ClearFilterCommand}"/>
+                             Glyph="&#xE721;" Title="Nothing matches"
+                             Message="Check the spelling, or clear the search and filters to see everything."
+                             ActionText="Clear search and filters" ActionCommand="{Binding ClearFiltersCommand}"/>
     </Grid>
 </UserControl>

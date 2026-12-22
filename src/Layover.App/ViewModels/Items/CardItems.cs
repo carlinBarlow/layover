@@ -20,6 +20,9 @@ public sealed class PosterItemViewModel(PosterCardInfo info)
     public bool IsWatched => Info.IsWatched;
     public double Progress => Info.Progress;
 
+    /// <summary>Movies can go in the Flight Queue; shows go episode by episode, from the show page.</summary>
+    public bool IsMovie => Kind == LibraryItemKind.Movie;
+
     /// <summary>Shown on the placeholder when there is no poster: film strip for movies, TV for shows.</summary>
     public string PlaceholderGlyph => Kind == LibraryItemKind.Movie ? "\uE8B2" : "\uE7F4";
 

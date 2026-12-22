@@ -1,4 +1,5 @@
 using Layover.Core.Models;
+using Layover.Core.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
@@ -12,6 +13,8 @@ public class LayoverDbContext(DbContextOptions<LayoverDbContext> options) : DbCo
     public DbSet<Season> Seasons => Set<Season>();
     public DbSet<Episode> Episodes => Set<Episode>();
     public DbSet<PlaybackState> PlaybackStates => Set<PlaybackState>();
+    public DbSet<Collection> Collections => Set<Collection>();
+    public DbSet<CollectionItem> CollectionItems => Set<CollectionItem>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder b)
     {
@@ -19,6 +22,7 @@ public class LayoverDbContext(DbContextOptions<LayoverDbContext> options) : DbCo
         b.Properties<LibraryKind>().HaveConversion<string>();
         b.Properties<MediaKind>().HaveConversion<string>();
         b.Properties<MetadataStatus>().HaveConversion<string>();
+        b.Properties<LibraryItemKind>().HaveConversion<string>();
 
         // SQLite has no time zone, so DateTimes come back as Unspecified; every DateTime here is UTC
         b.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
@@ -68,6 +72,18 @@ public class LayoverDbContext(DbContextOptions<LayoverDbContext> options) : DbCo
         {
             e.HasIndex(x => new { x.Kind, x.MediaId }).IsUnique();
             e.HasIndex(x => x.LastPlayedUtc);      // Continue Watching
+        });
+
+        b.Entity<Collection>(e =>
+        {
+            e.Property(x => x.Name).UseCollation("NOCASE");
+            e.HasMany(x => x.Items).WithOne().HasForeignKey(x => x.CollectionId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<CollectionItem>(e =>
+        {
+            e.HasIndex(x => new { x.CollectionId, x.Kind, x.MediaId }).IsUnique();
+            e.HasIndex(x => new { x.Kind, x.MediaId });   // watched items leaving the Flight Queue
         });
     }
 
