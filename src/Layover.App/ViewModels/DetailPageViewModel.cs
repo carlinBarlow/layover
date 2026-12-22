@@ -115,5 +115,5 @@ public abstract partial class DetailPageViewModel : ObservableObject, INavigatio
     }
 
     // This page reloads through its own LibraryChangedMessage handler, along with the grids and Home
-    private static void NotifyLibraryChanged() => WeakReferenceMessenger.Default.Send(new LibraryChangedMessage());
+    protected static void NotifyLibraryChanged() => WeakReferenceMessenger.Default.Send(new LibraryChangedMessage());
 }

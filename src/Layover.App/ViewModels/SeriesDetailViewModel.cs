@@ -12,7 +12,8 @@ namespace Layover.App.ViewModels;
 
 /// <summary>The show page: header like the movie page, season chips, and the selected season's episodes.</summary>
 public partial class SeriesDetailViewModel(ILibraryReader reader, IMetadataService metadata, IDialogService dialogs,
-                                           IPlaybackLauncher player, ILogger<SeriesDetailViewModel> log)
+                                           IPlaybackLauncher player, IPlaybackStateService playback,
+                                           ILogger<SeriesDetailViewModel> log)
     : DetailPageViewModel(metadata, dialogs, log)
 {
     /// <summary>Plays the episode, resuming where it was left off.</summary>
@@ -21,11 +22,61 @@ public partial class SeriesDetailViewModel(ILibraryReader reader, IMetadataServi
         episode is null ? Task.CompletedTask : player.PlayAsync(MediaKind.Episode, episode.Info.Id);
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(PlayNextCommand))]
     private SeriesDetailInfo? _series;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Episodes))]
+    [NotifyPropertyChangedFor(nameof(Episodes), nameof(IsSeasonWatched), nameof(SeasonWatchedText))]
     private SeasonInfo? _selectedSeason;
+
+    // ------------------------------------------------------------------ next episode
+
+    /// <summary>The episode the main button plays: one in progress, else the next unwatched one.</summary>
+    public NextUp.Pick? Next => Series is null ? null : NextUp.For(Series.Seasons);
+
+    /// <summary>"Resume S01E02", "Play S01E03", or "Watch again from S01E01" once everything is watched.</summary>
+    public string NextText => Next switch
+    {
+        null => "Play",
+        { Resume: true } n => $"Resume {Code(n.Episode)}",
+        { Rewatch: true } n => $"Watch again from {Code(n.Episode)}",
+        var n => $"Play {Code(n.Episode)}",
+    };
+
+    /// <summary>The episode's title under the button, when TMDB has one.</summary>
+    public string? NextTitle => Next?.Episode.Title;
+
+    private bool HasNext() => Next is not null;
+
+    [RelayCommand(CanExecute = nameof(HasNext))]
+    private Task PlayNext() => Next is { } n ? player.PlayAsync(MediaKind.Episode, n.Episode.Id) : Task.CompletedTask;
+
+    private static string Code(EpisodeInfo e) => DisplayText.EpisodeCode(e.SeasonNumber, e.EpisodeNumber, e.EpisodeNumberEnd);
+
+    // ------------------------------------------------------------------ watched
+
+    [RelayCommand]
+    private async Task ToggleEpisodeWatched(EpisodeItemViewModel? episode)
+    {
+        if (episode is null) return;
+        await playback.SetWatchedAsync(MediaKind.Episode, episode.Info.Id, !episode.IsWatched);
+        NotifyLibraryChanged();
+    }
+
+    public bool IsSeasonWatched => SelectedSeason is { Episodes.Count: > 0 } s && s.Episodes.All(e => e.IsWatched);
+
+    /// <summary>"Mark Season 1 as watched", or "as unwatched" once every episode in it is.</summary>
+    public string SeasonWatchedText => SelectedSeason is { } s
+        ? $"Mark {s.Name} as {(IsSeasonWatched ? "unwatched" : "watched")}"
+        : "Mark season as watched";
+
+    [RelayCommand]
+    private async Task ToggleSeasonWatched()
+    {
+        if (SelectedSeason is not { } season) return;
+        await playback.SetWatchedAsync(MediaKind.Episode, season.Episodes.Select(e => e.Id).ToList(), !IsSeasonWatched);
+        NotifyLibraryChanged();
+    }
 
     protected override LibraryKind Kind => LibraryKind.TvShows;
     protected override (string Title, int? Year) SearchHint => (Series?.Title ?? "", Series?.Year);

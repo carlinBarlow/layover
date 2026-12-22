@@ -42,11 +42,21 @@
                             <TextBlock Text="{Binding StatusNote}" Style="{StaticResource NoteText}"/>
 
                             <StackPanel Orientation="Horizontal" Margin="0,24,0,0">
-                                <Button Style="{StaticResource IconButton}" Content="&#xE712;" Width="44" Height="44"
+                                <!-- Next episode: resume the one in progress, else the next unwatched one -->
+                                <Button Style="{StaticResource PrimaryButton}" Command="{Binding PlayNextCommand}" Padding="28,11"
+                                        ToolTip="{Binding NextTitle}" AutomationProperties.Name="{Binding NextText}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE768;" Style="{StaticResource IconText}" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                        <TextBlock Text="{Binding NextText}"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource IconButton}" Content="&#xE712;" Width="44" Height="44" Margin="12,0,0,0"
                                         Background="{StaticResource SurfaceRaisedBrush}" ToolTip="More"
                                         AutomationProperties.Name="More actions" controls:DropDownMenu.IsEnabled="True">
                                     <Button.ContextMenu>
                                         <ContextMenu>
+                                            <MenuItem Header="{Binding SeasonWatchedText}" Icon="&#xE73E;" Command="{Binding ToggleSeasonWatchedCommand}"/>
+                                            <Separator/>
                                             <MenuItem Header="Fix match…" Icon="&#xE721;" Command="{Binding FixMatchCommand}"/>
                                             <MenuItem Header="Refresh details" Icon="&#xE72C;" Command="{Binding RefreshMetadataCommand}"/>
                                             <MenuItem Header="Show in folder" Icon="&#xE838;" Command="{Binding ShowInFolderCommand}"/>
@@ -81,7 +91,13 @@
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto"/>
                                             <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
+
+                                        <!-- Watched toggle; a button inside the row button handles its own click -->
+                                        <Button Grid.Column="2" Style="{StaticResource EpisodeWatchedToggle}" Margin="16,0,4,0" Tag="{Binding IsWatched}"
+                                                Command="{Binding DataContext.ToggleEpisodeWatchedCommand, ElementName=EpisodeList}" CommandParameter="{Binding}"
+                                                ToolTip="{Binding WatchedToggleText}" AutomationProperties.Name="{Binding WatchedToggleText}"/>
 
                                         <Border Width="240" Height="135" CornerRadius="6" Style="{StaticResource CardPlaceholder}">
                                             <Grid>
@@ -98,13 +114,8 @@
                                         </Border>
 
                                         <StackPanel Grid.Column="1" Margin="20,4,0,0">
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding Heading}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                                           Foreground="{StaticResource TextPrimaryBrush}" MaxWidth="640"/>
-                                                <TextBlock Text="&#xE73E;" Style="{StaticResource IconText}" FontSize="14" Margin="10,2,0,0"
-                                                           Foreground="{StaticResource WatchedBrush}" ToolTip="Watched"
-                                                           Visibility="{Binding IsWatched, Converter={StaticResource BoolToVisibility}}"/>
-                                            </StackPanel>
+                                            <TextBlock Text="{Binding Heading}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                                       Foreground="{StaticResource TextPrimaryBrush}" MaxWidth="640" HorizontalAlignment="Left"/>
                                             <TextBlock Text="{Binding MetaLine}" Style="{StaticResource MetaText}" Margin="0,4,0,0"
                                                        Visibility="{Binding MetaLine, Converter={StaticResource NotEmptyToVisibility}}"/>
                                             <TextBlock Text="{Binding Overview}" Style="{StaticResource MetaText}" FontSize="14" Margin="0,8,0,0"

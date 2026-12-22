@@ -72,6 +72,32 @@ public sealed class PlaybackStateServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_whole_season_is_marked_watched_in_one_go()
+    {
+        await _service.SaveProgressAsync(MediaKind.Episode, 2, 600_000, 1_800_000);   // E2 was half watched
+
+        await _service.SetWatchedAsync(MediaKind.Episode, [1, 2, 3], true);
+
+        foreach (var id in new[] { 1, 2, 3 })
+        {
+            var s = await _service.GetAsync(MediaKind.Episode, id);
+            Assert.Equal((true, 0L), (s.IsWatched, s.PositionMs));
+        }
+        Assert.Equal(3, await Count());
+    }
+
+    [Fact]
+    public async Task Marking_a_season_unwatched_adds_no_rows_for_unplayed_episodes()
+    {
+        await _service.SetWatchedAsync(MediaKind.Episode, 1, true);
+
+        await _service.SetWatchedAsync(MediaKind.Episode, [1, 2, 3], false);
+
+        Assert.False((await _service.GetAsync(MediaKind.Episode, 1)).IsWatched);
+        Assert.Equal(1, await Count());
+    }
+
+    [Fact]
     public async Task Track_choices_are_kept_alongside_progress()
     {
         await _service.SaveProgressAsync(MediaKind.Movie, 2, 600_000, 3_600_000);

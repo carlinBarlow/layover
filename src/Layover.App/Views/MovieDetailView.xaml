@@ -70,6 +70,9 @@
                                     <TextBlock Text="Start over"/>
                                 </StackPanel>
                             </Button>
+                            <Button Style="{StaticResource WatchedToggle}" Margin="12,0,0,0" Tag="{Binding IsWatched}"
+                                    Command="{Binding ToggleWatchedCommand}" ToolTip="{Binding WatchedToggleText}"
+                                    AutomationProperties.Name="{Binding WatchedToggleText}"/>
                             <Button Style="{StaticResource IconButton}" Content="&#xE712;" Margin="12,0,0,0" Width="44" Height="44"
                                     Background="{StaticResource SurfaceRaisedBrush}" ToolTip="More"
                                     AutomationProperties.Name="More actions" controls:DropDownMenu.IsEnabled="True">

@@ -15,12 +15,15 @@ public partial class HomeViewModel : ObservableObject, INavigationAware
     private readonly ILibraryReader _reader;
     private readonly INavigationService _navigation;
     private readonly IPlaybackLauncher _player;
+    private readonly IPlaybackStateService _playback;
 
-    public HomeViewModel(ILibraryReader reader, INavigationService navigation, IPlaybackLauncher player)
+    public HomeViewModel(ILibraryReader reader, INavigationService navigation, IPlaybackLauncher player,
+                         IPlaybackStateService playback)
     {
         _reader = reader;
         _navigation = navigation;
         _player = player;
+        _playback = playback;
         WeakReferenceMessenger.Default.Register<HomeViewModel, LibraryChangedMessage>(this, static (vm, msg) => { _ = vm.LoadAsync(); });
     }
 
@@ -78,6 +81,15 @@ public partial class HomeViewModel : ObservableObject, INavigationAware
         WideItemViewModel w => _player.PlayAsync(w.MediaKind, w.Info.Id),
         _ => Task.CompletedTask,
     };
+
+    /// <summary>From a wide card's menu: also the way to clear something out of Continue Watching.</summary>
+    [RelayCommand]
+    private async Task MarkWatched(WideItemViewModel? item)
+    {
+        if (item is null) return;
+        await _playback.SetWatchedAsync(item.MediaKind, item.Info.Id, true);
+        WeakReferenceMessenger.Default.Send(new LibraryChangedMessage());   // this page reloads too
+    }
 
     /// <summary>"Go to movie" / "Go to show" from a wide card's menu.</summary>
     [RelayCommand]

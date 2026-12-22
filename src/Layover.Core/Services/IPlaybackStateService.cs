@@ -12,6 +12,9 @@ public interface IPlaybackStateService
 
     Task SetWatchedAsync(MediaKind kind, int mediaId, bool watched);
 
+    /// <summary>Marks many items at once (a whole season) in one save.</summary>
+    Task SetWatchedAsync(MediaKind kind, IReadOnlyCollection<int> mediaIds, bool watched);
+
     Task SaveTrackPrefsAsync(MediaKind kind, int mediaId, int? audioTrackId, int? subtitleTrackId,
                              string? externalSubtitlePath, long subtitleDelayMs);
 }

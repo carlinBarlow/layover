@@ -12,7 +12,7 @@ namespace Layover.App.ViewModels;
 
 /// <summary>The movie page: backdrop, poster, details and actions.</summary>
 public partial class MovieDetailViewModel(ILibraryReader reader, IMetadataService metadata, IDialogService dialogs,
-                                          IPlaybackLauncher player, IMediaInfoService mediaInfo,
+                                          IPlaybackLauncher player, IMediaInfoService mediaInfo, IPlaybackStateService playback,
                                           ILogger<MovieDetailViewModel> log)
     : DetailPageViewModel(metadata, dialogs, log)
 {
@@ -44,6 +44,9 @@ public partial class MovieDetailViewModel(ILibraryReader reader, IMetadataServic
     public string? BackdropPath => Movie?.BackdropPath;
     public string? StatusNote => Movie is null ? null : StatusNoteFor(Movie.Status);
     public bool IsWatched => Movie?.IsWatched ?? false;
+
+    /// <summary>Tooltip and screen reader name for the check button.</summary>
+    public string WatchedToggleText => IsWatched ? "Mark as unwatched" : "Mark as watched";
     public double Progress => Movie?.Progress ?? 0;
 
     /// <summary>A saved position to resume from (it is cleared once the movie counts as watched).</summary>
@@ -92,4 +95,13 @@ public partial class MovieDetailViewModel(ILibraryReader reader, IMetadataServic
 
     [RelayCommand(CanExecute = nameof(CanPlay))]
     private Task StartOver() => player.PlayAsync(MediaKind.Movie, ItemId, fromStart: true);
+
+    /// <summary>Watched clears the resume point too, so the movie leaves Continue Watching.</summary>
+    [RelayCommand]
+    private async Task ToggleWatched()
+    {
+        if (Movie is null) return;
+        await playback.SetWatchedAsync(MediaKind.Movie, ItemId, !Movie.IsWatched);
+        NotifyLibraryChanged();
+    }
 }

@@ -36,5 +36,8 @@ public sealed class EpisodeItemViewModel(EpisodeInfo info)
     public string? Overview => Info.Overview;
     public string? StillPath => Info.StillPath;
     public bool IsWatched => Info.IsWatched;
+
+    /// <summary>Tooltip and screen reader name for the row's check button.</summary>
+    public string WatchedToggleText => (IsWatched ? "Mark as unwatched: " : "Mark as watched: ") + Heading;
     public double Progress => Info.Progress;
 }

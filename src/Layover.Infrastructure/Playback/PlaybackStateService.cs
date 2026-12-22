@@ -32,6 +32,33 @@ public sealed class PlaybackStateService(IDbContextFactory<LayoverDbContext> dbF
     public Task SetWatchedAsync(MediaKind kind, int mediaId, bool watched) =>
         UpdateAsync(kind, mediaId, s => PlaybackRules.SetWatched(s, watched));
 
+    public async Task SetWatchedAsync(MediaKind kind, IReadOnlyCollection<int> mediaIds, bool watched)
+    {
+        if (mediaIds.Count == 0) return;
+        await _writeLock.WaitAsync();
+        try
+        {
+            await using var db = await dbFactory.CreateDbContextAsync();
+            var existing = await db.PlaybackStates.Where(p => p.Kind == kind && mediaIds.Contains(p.MediaId))
+                                   .ToDictionaryAsync(p => p.MediaId);
+            foreach (var id in mediaIds.Distinct())
+            {
+                if (!existing.TryGetValue(id, out var state))
+                {
+                    if (!watched) continue;   // no row already means unwatched
+                    state = new PlaybackState { Kind = kind, MediaId = id };
+                    db.PlaybackStates.Add(state);
+                }
+                PlaybackRules.SetWatched(state, watched);
+            }
+            await db.SaveChangesAsync();
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
+
     public Task SaveTrackPrefsAsync(MediaKind kind, int mediaId, int? audioTrackId, int? subtitleTrackId,
                                     string? externalSubtitlePath, long subtitleDelayMs) =>
         UpdateAsync(kind, mediaId, s =>
