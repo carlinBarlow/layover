@@ -78,6 +78,7 @@ public partial class App : Application
             .MinimumLevel.Information()
 #endif
             .MinimumLevel.Override("Microsoft", Serilog.Events.LogEventLevel.Warning)   // quiet EF Core SQL logging
+            .MinimumLevel.Override("System.Net.Http.HttpClient", Serilog.Events.LogEventLevel.Warning)   // 4 lines per image otherwise
             .WriteTo.File(Path.Combine(AppPaths.Logs, "layover-.log"),
                 rollingInterval: RollingInterval.Day, retainedFileCountLimit: 14)
             .CreateLogger();

@@ -43,7 +43,7 @@ public partial class SettingsViewModel : ObservableObject, INavigationAware
             (TmdbKeyStatus, HasTmdbKey) = ("Not set", false);
 
         // Refresh counts and "last scanned" after every scan, whoever started it
-        WeakReferenceMessenger.Default.Register<SettingsViewModel, LibraryScanCompletedMessage>(
+        WeakReferenceMessenger.Default.Register<SettingsViewModel, LibraryChangedMessage>(
             this, static (vm, msg) => { _ = vm.LoadFoldersAsync(); });
     }
 

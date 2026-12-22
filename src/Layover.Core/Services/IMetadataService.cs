@@ -4,17 +4,27 @@ namespace Layover.Core.Services;
 
 public interface IMetadataService
 {
-    /// <summary>Looks up every Pending movie and series on TMDB and downloads their images. Does nothing when offline.</summary>
-    Task ProcessPendingAsync(IProgress<ScanProgress>? progress, CancellationToken ct);
+    /// <summary>
+    /// Looks up every Pending movie and series on TMDB, downloads their images, and fills in details for new
+    /// episodes of shows that are already matched. Returns null when it did nothing because there is no API key,
+    /// TMDB can't be reached (offline is normal), or another run is already in progress.
+    /// </summary>
+    Task<MetadataSummary?> ProcessPendingAsync(IProgress<ScanProgress>? progress = null, CancellationToken ct = default);
 
     /// <summary>Searches TMDB for the Fix Match dialog. <paramref name="kind"/> picks movie or TV search.</summary>
-    Task<IReadOnlyList<MatchCandidate>> SearchAsync(LibraryKind kind, string query, int? year, CancellationToken ct);
+    Task<IReadOnlyList<MatchCandidate>> SearchAsync(LibraryKind kind, string query, int? year, CancellationToken ct = default);
 
     /// <summary>Applies a hand picked match to a Movie (Movies) or Series (TvShows) and marks it Manual.</summary>
-    Task ApplyMatchAsync(LibraryKind kind, int itemId, int tmdbId, CancellationToken ct);
+    Task ApplyMatchAsync(LibraryKind kind, int itemId, int tmdbId, CancellationToken ct = default);
 
     /// <summary>True when TMDB is reachable and the API key is accepted.</summary>
-    Task<bool> TestConnectionAsync(CancellationToken ct);
+    Task<bool> TestConnectionAsync(CancellationToken ct = default);
 }
 
 public record MatchCandidate(int TmdbId, string Title, int? Year, string? Overview, string? PosterUrl);
+
+/// <param name="Matched">Movies and series matched in this run.</param>
+/// <param name="NotFound">Items TMDB had no confident match for (they show a placeholder until fixed by hand).</param>
+/// <param name="Failed">Items left Pending because a request failed; they are retried next time.</param>
+/// <param name="EpisodesUpdated">Episodes that got a title, overview or still.</param>
+public record MetadataSummary(int Matched, int NotFound, int Failed, int EpisodesUpdated, TimeSpan Duration);

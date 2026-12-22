@@ -17,6 +17,7 @@ public partial class ShellViewModel : ObservableObject
 {
     private readonly INavigationService _navigation;
     private readonly ILibraryScanner _scanner;
+    private readonly IMetadataService _metadata;
     private readonly ISettingsService _settings;
     private readonly ILogger<ShellViewModel> _log;
     private readonly DispatcherTimer _hideStatusTimer = new() { Interval = TimeSpan.FromSeconds(4) };
@@ -36,10 +37,12 @@ public partial class ShellViewModel : ObservableObject
     [ObservableProperty]
     private string _scanStatusText = "";
 
-    public ShellViewModel(INavigationService navigation, ILibraryScanner scanner, ISettingsService settings, ILogger<ShellViewModel> log)
+    public ShellViewModel(INavigationService navigation, ILibraryScanner scanner, IMetadataService metadata,
+                          ISettingsService settings, ILogger<ShellViewModel> log)
     {
         _navigation = navigation;
         _scanner = scanner;
+        _metadata = metadata;
         _settings = settings;
         _log = log;
 
@@ -59,7 +62,7 @@ public partial class ShellViewModel : ObservableObject
 
         // Scanner events arrive on a background thread; a scan started from any page shows up here
         _scanner.ProgressChanged += (_, p) => OnUiThread(() => ShowScanProgress(p));
-        _scanner.ScanCompleted += (_, s) => OnUiThread(() => ShowScanCompleted(s));
+        _scanner.ScanCompleted += (_, s) => OnUiThread(() => _ = AfterScanAsync(s));
         _hideStatusTimer.Tick += (_, _) => { _hideStatusTimer.Stop(); IsScanStatusVisible = false; };
     }
 
@@ -92,18 +95,40 @@ public partial class ShellViewModel : ObservableObject
             : $"{progress.Stage}…";
     }
 
-    private void ShowScanCompleted(ScanSummary? summary)
+    /// <summary>
+    /// Runs on the UI thread after every scan: shows the new rows straight away, then fetches TMDB details for
+    /// anything new (the pill keeps spinning), then shows the final result.
+    /// </summary>
+    private async Task AfterScanAsync(ScanSummary? scan)
     {
+        WeakReferenceMessenger.Default.Send(new LibraryChangedMessage());
+
+        MetadataSummary? metadata = null;
+        if (scan is not null)
+        {
+            try
+            {
+                // Created on the UI thread, so reports arrive here, queued ahead of this method's continuation
+                var progress = new Progress<ScanProgress>(ShowScanProgress);
+                metadata = await _metadata.ProcessPendingAsync(progress);
+            }
+            catch (Exception ex)
+            {
+                _log.LogError(ex, "Fetching metadata failed");
+            }
+
+            if (metadata is { Matched: > 0 } or { NotFound: > 0 } or { EpisodesUpdated: > 0 })
+                WeakReferenceMessenger.Default.Send(new LibraryChangedMessage());
+        }
+
         IsScanning = false;
         IsScanStatusVisible = true;
-        ScanStatusText = DescribeScan(summary);
+        ScanStatusText = DescribeScan(scan, metadata);
         _hideStatusTimer.Stop();
         _hideStatusTimer.Start();
-
-        WeakReferenceMessenger.Default.Send(new LibraryScanCompletedMessage(summary));
     }
 
-    internal static string DescribeScan(ScanSummary? s)
+    internal static string DescribeScan(ScanSummary? s, MetadataSummary? m = null)
     {
         if (s is null) return "Scan didn't finish";
 
@@ -114,6 +139,12 @@ public partial class ShellViewModel : ObservableObject
 
         if (s.UnavailableLibraries > 0) text += $" · {Count(s.UnavailableLibraries, "library", "libraries")} not connected";
         if (s.FailedLibraries > 0) text += " · some folders couldn't be read";
+
+        if (m is not null)
+        {
+            if (m.NotFound > 0) text += $" · {m.NotFound} not found on TMDB";
+            if (m.Failed > 0) text += " · some details will be fetched later";
+        }
         return text;
     }
 

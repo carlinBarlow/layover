@@ -1,6 +1,7 @@
 using Layover.Core;
 using Layover.Core.Services;
 using Layover.Infrastructure.Data;
+using Layover.Infrastructure.Metadata;
 using Layover.Infrastructure.Scanning;
 using Layover.Infrastructure.Settings;
 using Microsoft.EntityFrameworkCore;
@@ -23,8 +24,17 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<ILibraryScanner, LibraryScanner>();
         services.AddSingleton<ILibraryFolderService, LibraryFolderService>();
 
-        // Registered in later phases as they are built:
-        //   IMetadataService + IImageCache (7), IPlaybackStateService (10)
+        // TMDB metadata and the offline image cache
+        services.AddHttpClient(ImageCache.HttpClientName, c =>
+        {
+            c.Timeout = TimeSpan.FromSeconds(30);
+            c.DefaultRequestHeaders.UserAgent.ParseAdd("Layover/0.1");
+        });
+        services.AddSingleton<IImageCache, ImageCache>();
+        services.AddSingleton<ITmdbApi, TmdbApi>();
+        services.AddSingleton<IMetadataService, TmdbMetadataService>();
+
+        // Registered in a later phase: IPlaybackStateService (10)
         return services;
     }
 }
