@@ -28,6 +28,32 @@ public sealed class LibraryFolderServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Availability_reports_drives_that_come_and_go()
+    {
+        var movies = _disk.PathOf(@"Media\Movies");
+        var tv = _disk.PathOf(@"Media\TV");
+        await _service.AddAsync(movies, LibraryKind.Movies);
+        await _service.AddAsync(tv, LibraryKind.TvShows);
+        var unplugged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var service = new LibraryFolderService(_db, path => !unplugged.Contains(path));
+
+        Assert.False((await service.RefreshAvailabilityAsync()).Any);   // nothing changed
+
+        unplugged.Add(movies);
+        var gone = await service.RefreshAvailabilityAsync();
+        Assert.Empty(gone.Connected);
+        Assert.Equal([movies], gone.Disconnected);
+        Assert.False((await service.GetAllAsync()).Single(f => f.Kind == LibraryKind.Movies).IsAvailable);
+        Assert.False((await service.RefreshAvailabilityAsync()).Any);   // reported once, not every poll
+
+        unplugged.Clear();
+        var back = await service.RefreshAvailabilityAsync();
+        Assert.Equal([movies], back.Connected);
+        Assert.Empty(back.Disconnected);
+        Assert.All(await service.GetAllAsync(), f => Assert.True(f.IsAvailable));
+    }
+
+    [Fact]
     public async Task Adds_and_lists_folders()
     {
         await _service.AddAsync(_disk.PathOf(@"Media\Movies"), LibraryKind.Movies);

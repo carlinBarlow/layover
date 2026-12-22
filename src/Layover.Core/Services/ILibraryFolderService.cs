@@ -15,6 +15,19 @@ public interface ILibraryFolderService
 
     /// <summary>Removes a library and every movie, show, season and episode found in it. Files on disk are not touched.</summary>
     Task RemoveAsync(int id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Checks whether each library folder can be reached (its drive is plugged in) and saves any change.
+    /// A folder that takes too long to answer (a sleeping network share) counts as not connected.
+    /// </summary>
+    Task<AvailabilityChange> RefreshAvailabilityAsync(CancellationToken ct = default);
+}
+
+/// <param name="Connected">Libraries that came back since the last check.</param>
+/// <param name="Disconnected">Libraries that went away.</param>
+public record AvailabilityChange(IReadOnlyList<string> Connected, IReadOnlyList<string> Disconnected)
+{
+    public bool Any => Connected.Count > 0 || Disconnected.Count > 0;
 }
 
 /// <param name="ItemCount">Movies in a Movies library, shows in a TV library (not counting missing ones).</param>

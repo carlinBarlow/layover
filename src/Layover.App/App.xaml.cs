@@ -1,8 +1,11 @@
-﻿using System.IO;   // WPF projects leave System.IO out of implicit usings
+﻿using System.Diagnostics;
+using System.IO;   // WPF projects leave System.IO out of implicit usings
 using System.Windows;
+using Layover.App.Services;
 using Layover.App.ViewModels;
 using Layover.App.Views;
 using Layover.Core;
+using Layover.Core.Services;
 using Layover.Infrastructure;
 using Layover.Infrastructure.Data;
 using LibVLCSharp.Shared;
@@ -16,14 +19,28 @@ namespace Layover.App;
 
 public partial class App : Application
 {
+    // Per data folder, so a throwaway library (LAYOVER_DATA_DIR) can run beside the real one. A real hash:
+    // string.GetHashCode differs between processes, so two launches would never meet.
+    private static readonly string InstanceName = "Layover-" + Convert.ToHexString(
+        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(AppPaths.Root.ToUpperInvariant())))[..16];
+
     private IHost? _host;
+    private Mutex? _instance;
+    private EventWaitHandle? _activateRequest;
+    private RegisteredWaitHandle? _activateWait;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (!BecomeTheOnlyInstance())
+        {
+            Shutdown();
+            return;
+        }
         AppPaths.EnsureCreated();
         ConfigureLogging();
         HookUnhandledExceptions();
+        Log.Debug("Startup: logging ready at {Ms} ms", SinceLaunch());
 
 #if DEBUG
         var envFile = DevEnvironment.LoadDotEnv();
@@ -41,14 +58,31 @@ public partial class App : Application
             builder.Services.AddLayoverInfrastructure();
             builder.Services.AddLayoverApp();
             _host = builder.Build();
+            Log.Debug("Startup: services built at {Ms} ms", SinceLaunch());
 
             // Show the window straight away, then get the database ready and open Home
             var shell = _host.Services.GetRequiredService<ShellWindow>();
             MainWindow = shell;
             shell.Show();
+            Log.Debug("Startup: window shown at {Ms} ms", SinceLaunch());
 
-            await LayoverDatabase.InitializeAsync(_host.Services.GetRequiredService<IDbContextFactory<LayoverDbContext>>());
+            // Off the UI thread, so the shell can paint meanwhile: EF Core builds its model and compiles queries
+            // synchronously (about a second on first run), and Home's first load would pay for that on the UI thread.
+            // Reading Home here once warms the compiled query cache, so the real load is quick.
+            var services = _host.Services;
+            await Task.Run(async () =>
+            {
+                await LayoverDatabase.InitializeAsync(services.GetRequiredService<IDbContextFactory<LayoverDbContext>>());
+                await services.GetRequiredService<ILibraryReader>().GetHomeAsync();
+            });
+            Log.Debug("Startup: database ready at {Ms} ms", SinceLaunch());
             await _host.Services.GetRequiredService<ShellViewModel>().StartAsync();
+            Log.Information("Home shown {Ms} ms after launch", SinceLaunch());
+
+            _host.Services.GetRequiredService<DriveMonitor>().Start();
+#if DEBUG
+            FrameRateLog.StartIfRequested();
+#endif
 
             // Load the player's plugins now, so the first Play doesn't wait for them
             var libVlc = _host.Services.GetRequiredService<Lazy<LibVLC>>();
@@ -73,10 +107,63 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _host?.Dispose();
-        Log.Information("Layover exited with code {ExitCode}", e.ApplicationExitCode);
+        if (_activateRequest is not null)   // only the instance that owns the mutex sets this up
+        {
+            _activateWait?.Unregister(null);
+            _activateRequest.Dispose();
+            _instance?.ReleaseMutex();
+            Log.Information("Layover exited with code {ExitCode}", e.ApplicationExitCode);
+        }
+        _instance?.Dispose();
         Log.CloseAndFlush();
         base.OnExit(e);
     }
+
+    /// <summary>Milliseconds since the process started, for the startup timing log lines.</summary>
+    internal static long SinceLaunch() => (long)(DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
+
+    // ------------------------------------------------------------------ single instance
+
+    /// <summary>
+    /// True for the first copy of the app. A second copy asks the first to come to the front, then returns false
+    /// so it can exit (two copies would fight over the database and the scan).
+    /// </summary>
+    private bool BecomeTheOnlyInstance()
+    {
+        _instance = new Mutex(initiallyOwned: true, InstanceName, out var first);
+        if (!first)
+        {
+            try
+            {
+                using var request = EventWaitHandle.OpenExisting(InstanceName + ".Activate");
+                AllowSetForegroundWindow(AsfwAny);   // Windows only lets the process the user just started do this
+                request.Set();
+            }
+            catch (WaitHandleCannotBeOpenedException) { }   // the first copy is still starting or just exiting
+            return false;
+        }
+
+        _activateRequest = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceName + ".Activate");
+        _activateWait = ThreadPool.RegisterWaitForSingleObject(_activateRequest,
+            (_, _) => Dispatcher.BeginInvoke(BringToFront), null, Timeout.Infinite, executeOnlyOnce: false);
+        return true;
+    }
+
+    private void BringToFront()
+    {
+        // The player if one is open (it sits above the main window), else the main window
+        var window = Windows.OfType<PlayerWindow>().FirstOrDefault() ?? MainWindow;
+        if (window is null) return;
+        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        window.Show();
+        window.Activate();
+        Log.Information("Brought to the front by a second launch");
+    }
+
+    private const int AsfwAny = -1;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(int processId);
 
     private static void ConfigureLogging()
     {

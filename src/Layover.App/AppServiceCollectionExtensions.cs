@@ -15,6 +15,7 @@ public static class AppServiceCollectionExtensions
     {
         services.AddSingleton<INavigationService, NavigationService>();
         services.AddSingleton<IDialogService, DialogService>();
+        services.AddSingleton<DriveMonitor>();
 
         services.AddSingleton<ShellViewModel>();
         services.AddSingleton<ShellWindow>();

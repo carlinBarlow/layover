@@ -6,8 +6,13 @@ namespace Layover.Core;
 /// </summary>
 public static class AppPaths
 {
-    public static string Root { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Layover");
+    /// <summary>Points the app at another data folder, for trying things on a throwaway library.</summary>
+    public const string DataDirEnvVar = "LAYOVER_DATA_DIR";
+
+    public static string Root { get; } =
+        Environment.GetEnvironmentVariable(DataDirEnvVar) is { Length: > 0 } custom
+            ? Path.GetFullPath(custom)
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Layover");
 
     public static string Database => Path.Combine(Root, "library.db");
     public static string Images   => Path.Combine(Root, "images");

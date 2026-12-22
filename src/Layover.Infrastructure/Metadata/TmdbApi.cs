@@ -1,6 +1,7 @@
 using Layover.Core.Services;
 using Microsoft.Extensions.Logging;
 using TMDbLib.Client;
+using TMDbLib.Objects.Exceptions;
 using TMDbLib.Objects.Movies;
 using TMDbLib.Objects.TvShows;
 
@@ -17,20 +18,32 @@ public sealed class TmdbApi(ISettingsService settings, ILogger<TmdbApi> log) : I
 
     public bool IsConfigured => settings.TmdbApiKey is not null;
 
-    public async Task<bool> TestConnectionAsync(CancellationToken ct)
+    public async Task<bool> TestConnectionAsync(CancellationToken ct) =>
+        await CheckConnectionAsync(null, ct) == TmdbConnection.Connected;
+
+    public async Task<TmdbConnection> CheckConnectionAsync(string? apiKeyToTry, CancellationToken ct)
     {
-        if (!IsConfigured) return false;
+        var trying = !string.IsNullOrWhiteSpace(apiKeyToTry);
+        if (!trying && !IsConfigured) return TmdbConnection.NoKey;
+
+        // A key that isn't saved yet gets its own short lived client, so the shared one keeps the saved key
+        using var temporary = trying ? new TMDbClient(apiKeyToTry!.Trim()) : null;
         try
         {
             // The configuration call needs a valid key, so it checks both the network and the key.
             // TMDbLib's version takes no token, hence WaitAsync (a captive portal can otherwise hang it).
-            await Client().GetConfigAsync().WaitAsync(ConnectionTestTimeout, ct);
-            return true;
+            await (temporary ?? Client()).GetConfigAsync().WaitAsync(ConnectionTestTimeout, ct);
+            return TmdbConnection.Connected;
+        }
+        catch (TMDbAuthenticationException)
+        {
+            log.LogInformation("TMDB rejected the API key");
+            return TmdbConnection.KeyRejected;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             log.LogInformation("TMDB is not reachable: {Reason}", ex.Message);
-            return false;
+            return TmdbConnection.Unreachable;
         }
     }
 

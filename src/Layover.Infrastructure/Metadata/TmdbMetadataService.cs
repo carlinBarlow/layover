@@ -42,7 +42,15 @@ public sealed class TmdbMetadataService : IMetadataService
     private sealed record WorkItem(WorkKind Kind, int Id, string Title);
     private enum Outcome { Matched, NotFound, Retry }
 
-    public async Task<MetadataSummary?> ProcessPendingAsync(IProgress<ScanProgress>? progress = null, CancellationToken ct = default)
+    public Task<MetadataSummary?> ProcessPendingAsync(IProgress<ScanProgress>? progress = null, CancellationToken ct = default) =>
+        RunAsync(FindWorkAsync, progress, ct);
+
+    public Task<MetadataSummary?> RefreshAllAsync(IProgress<ScanProgress>? progress = null, CancellationToken ct = default) =>
+        RunAsync(FindEverythingAsync, progress, ct);
+
+    /// <summary>Looks up each item <paramref name="findWork"/> returns, several at a time. One run at a time.</summary>
+    private async Task<MetadataSummary?> RunAsync(Func<CancellationToken, Task<List<WorkItem>>> findWork,
+                                                  IProgress<ScanProgress>? progress, CancellationToken ct)
     {
         if (Interlocked.Exchange(ref _running, 1) == 1) return null;
         try
@@ -53,7 +61,7 @@ public sealed class TmdbMetadataService : IMetadataService
                 return null;
             }
 
-            var work = await FindWorkAsync(ct);
+            var work = await findWork(ct);
             if (work.Count == 0) return new MetadataSummary(0, 0, 0, 0, TimeSpan.Zero);
 
             // Only touch the network when there is something to do, so an offline start costs nothing
@@ -143,6 +151,9 @@ public sealed class TmdbMetadataService : IMetadataService
 
     public Task<bool> TestConnectionAsync(CancellationToken ct = default) => _api.TestConnectionAsync(ct);
 
+    public Task<TmdbConnection> CheckConnectionAsync(string? apiKeyToTry = null, CancellationToken ct = default) =>
+        _api.CheckConnectionAsync(apiKeyToTry, ct);
+
     // ------------------------------------------------------------------ work list
 
     private async Task<List<WorkItem>> FindWorkAsync(CancellationToken ct)
@@ -168,6 +179,18 @@ public sealed class TmdbMetadataService : IMetadataService
             .ToListAsync(ct);
 
         return [.. movies, .. series, .. newEpisodes];
+    }
+
+    // Every movie and show still on disk. Each keeps its status rules: a Manual match stays Manual, and an
+    // item without a TMDB id (Not found) is searched for again.
+    private async Task<List<WorkItem>> FindEverythingAsync(CancellationToken ct)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var movies = await db.Movies.Where(m => !m.IsMissing)
+            .OrderBy(m => m.SortTitle).Select(m => new WorkItem(WorkKind.Movie, m.Id, m.Title)).ToListAsync(ct);
+        var series = await db.Series.Where(s => !s.IsMissing)
+            .OrderBy(s => s.SortTitle).Select(s => new WorkItem(WorkKind.Series, s.Id, s.Title)).ToListAsync(ct);
+        return [.. movies, .. series];
     }
 
     // ------------------------------------------------------------------ movies

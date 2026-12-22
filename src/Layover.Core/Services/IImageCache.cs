@@ -11,4 +11,10 @@ public interface IImageCache
     /// <param name="category">"movie" or "tv".</param>
     /// <param name="fileName">Name without extension, e.g. "poster", "backdrop", "season-01", "s01e01".</param>
     Task<string?> GetOrDownloadAsync(string? tmdbPath, string size, string category, int tmdbId, string fileName, CancellationToken ct);
+
+    /// <summary>Bytes the cached images take on disk.</summary>
+    long SizeInBytes();
+
+    /// <summary>Deletes every cached image and returns the bytes freed. Files in use are skipped.</summary>
+    long Clear();
 }

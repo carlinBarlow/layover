@@ -1,3 +1,5 @@
+using Layover.Core.Services;
+
 namespace Layover.Infrastructure.Metadata;
 
 /// <summary>
@@ -10,6 +12,10 @@ public interface ITmdbApi
     bool IsConfigured { get; }
 
     Task<bool> TestConnectionAsync(CancellationToken ct);
+
+    /// <summary>Like <see cref="TestConnectionAsync"/>, but says why it failed.</summary>
+    /// <param name="apiKeyToTry">A key typed in Settings but not saved yet; null to use the current key.</param>
+    Task<TmdbConnection> CheckConnectionAsync(string? apiKeyToTry, CancellationToken ct);
 
     Task<IReadOnlyList<TmdbSearchResult>> SearchMoviesAsync(string query, int? year, CancellationToken ct);
     Task<IReadOnlyList<TmdbSearchResult>> SearchTvAsync(string query, int? year, CancellationToken ct);

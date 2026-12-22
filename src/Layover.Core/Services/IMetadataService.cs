@@ -26,6 +26,26 @@ public interface IMetadataService
 
     /// <summary>True when TMDB is reachable and the API key is accepted.</summary>
     Task<bool> TestConnectionAsync(CancellationToken ct = default);
+
+    /// <summary>For the Settings page: whether TMDB answers, and if not, why.</summary>
+    /// <param name="apiKeyToTry">A key typed but not saved yet; null to use the current key.</param>
+    Task<TmdbConnection> CheckConnectionAsync(string? apiKeyToTry = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// Fetches details again for every movie and show, whatever its status: picks up a new metadata language,
+    /// retries "not found" items, and downloads any images missing from the cache. Returns null in the same
+    /// cases as <see cref="ProcessPendingAsync"/>.
+    /// </summary>
+    Task<MetadataSummary?> RefreshAllAsync(IProgress<ScanProgress>? progress = null, CancellationToken ct = default);
+}
+
+public enum TmdbConnection
+{
+    Connected,
+    NoKey,
+    /// <summary>No internet, TMDB down, or a captive portal (plane wifi before you've paid).</summary>
+    Unreachable,
+    KeyRejected,
 }
 
 public record MatchCandidate(int TmdbId, string Title, int? Year, string? Overview, string? PosterUrl);

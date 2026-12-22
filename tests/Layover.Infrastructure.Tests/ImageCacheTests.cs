@@ -73,6 +73,31 @@ public sealed class ImageCacheTests : IDisposable
         Assert.Empty(_handler.Requests);
     }
 
+    [Fact]
+    public async Task Size_and_clear_cover_every_cached_file()
+    {
+        await _cache.GetOrDownloadAsync("/a.jpg", "w342", "movie", 1, "poster", default);
+        await _cache.GetOrDownloadAsync("/b.jpg", "w300", "tv", 2, "s01e01", default);
+
+        Assert.Equal(6, _cache.SizeInBytes());
+        Assert.Equal(6, _cache.Clear());
+        Assert.Equal(0, _cache.SizeInBytes());
+        Assert.Empty(Directory.GetFileSystemEntries(_disk.Root));
+
+        // Downloads again into the same deterministic path, so paths stored in the database stay valid
+        var again = await _cache.GetOrDownloadAsync("/a.jpg", "w342", "movie", 1, "poster", default);
+        Assert.Equal(Path.Combine(_disk.Root, "movie", "1", "poster.jpg"), again);
+    }
+
+    [Fact]
+    public void Size_and_clear_work_before_anything_was_downloaded()
+    {
+        var empty = new ImageCache(new FakeHttpClientFactory(_handler), NullLogger<ImageCache>.Instance, _disk.PathOf("never-created"));
+
+        Assert.Equal(0, empty.SizeInBytes());
+        Assert.Equal(0, empty.Clear());
+    }
+
     private sealed class FakeHandler : HttpMessageHandler
     {
         public List<string> Requests { get; } = [];

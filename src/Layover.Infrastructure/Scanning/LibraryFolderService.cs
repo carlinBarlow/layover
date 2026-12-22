@@ -5,8 +5,34 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Layover.Infrastructure.Scanning;
 
-public sealed class LibraryFolderService(IDbContextFactory<LayoverDbContext> dbFactory) : ILibraryFolderService
+/// <param name="folderExists">Replaces <see cref="Directory.Exists(string)"/> in tests.</param>
+public sealed class LibraryFolderService(IDbContextFactory<LayoverDbContext> dbFactory, Func<string, bool>? folderExists = null)
+    : ILibraryFolderService
 {
+    private static readonly TimeSpan ReachTimeout = TimeSpan.FromSeconds(5);
+    private readonly Func<string, bool> _exists = folderExists ?? Directory.Exists;
+
+    public async Task<AvailabilityChange> RefreshAvailabilityAsync(CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var folders = await db.LibraryFolders.ToListAsync(ct);
+        List<string> connected = [], disconnected = [];
+
+        foreach (var folder in folders)
+        {
+            bool reachable;
+            try { reachable = await Task.Run(() => _exists(folder.Path), ct).WaitAsync(ReachTimeout, ct); }
+            catch (TimeoutException) { reachable = false; }   // the check carries on in the background; next poll retries
+
+            if (reachable == folder.IsAvailable) continue;
+            folder.IsAvailable = reachable;
+            (reachable ? connected : disconnected).Add(folder.Path);
+        }
+
+        if (connected.Count + disconnected.Count > 0) await db.SaveChangesAsync(ct);
+        return new AvailabilityChange(connected, disconnected);
+    }
+
     public async Task<IReadOnlyList<LibraryFolderInfo>> GetAllAsync(CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);

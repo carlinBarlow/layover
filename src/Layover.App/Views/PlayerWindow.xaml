@@ -4,7 +4,7 @@
         xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
         Title="{Binding WindowTitle}" Background="Black"
         Width="1280" Height="720" MinWidth="640" MinHeight="360"
-        WindowStartupLocation="CenterOwner">
+        WindowStartupLocation="CenterOwner" Icon="/Assets/layover.ico">
 
     <!-- The video is a native window that WPF can't draw over. LibVLCSharp hosts whatever goes inside VideoView
          in a transparent window that follows the video, so every control lives in here. -->

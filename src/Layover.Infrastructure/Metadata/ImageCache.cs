@@ -68,6 +68,33 @@ public sealed class ImageCache : IImageCache
         }
     }
 
+    public long SizeInBytes() => Files().Sum(f => f.Length);
+
+    public long Clear()
+    {
+        long freed = 0;
+        foreach (var file in Files())
+        {
+            var size = file.Length;
+            try { file.Delete(); freed += size; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _log.LogWarning("Couldn't delete cached image {Path}: {Reason}", file.FullName, ex.Message);
+            }
+        }
+        // Empty per item folders; each is recreated by its next download
+        foreach (var dir in Directory.Exists(_root) ? Directory.GetDirectories(_root) : [])
+        {
+            try { Directory.Delete(dir, recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }   // a file was in use
+        }
+        _log.LogInformation("Image cache cleared, {Bytes} bytes freed", freed);
+        return freed;
+    }
+
+    private IEnumerable<FileInfo> Files() =>
+        Directory.Exists(_root) ? new DirectoryInfo(_root).EnumerateFiles("*", SearchOption.AllDirectories) : [];
+
     /// <summary>TMDB paths look like "/kqjL17yufvn9OVLyXYpvtyrFfak.jpg". Anything else is refused, so a bad value can't escape the cache folder.</summary>
     public static bool IsSafeTmdbPath(string path) =>
         path.Length > 1 && path[0] == '/' && path.Skip(1).All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')

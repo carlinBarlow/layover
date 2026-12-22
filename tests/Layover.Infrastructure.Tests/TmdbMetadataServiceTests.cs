@@ -382,6 +382,60 @@ public sealed class TmdbMetadataServiceTests : IAsyncLifetime
         Assert.Contains("can't be reached", ex.Message);
     }
 
+    // ---------------------------------------------------------------- Refresh all
+
+    [Fact]
+    public async Task Refresh_all_redoes_matched_not_found_and_manual_items()
+    {
+        await ScanMovies(@"Sintel (2010)\Sintel (2010).mkv", @"Home Video (2015)\Home Video (2015).mkv");
+        await ScanTv(@"Breaking Bad\Season 01\Breaking Bad S01E01.mkv");
+        await _service.ProcessPendingAsync();   // Sintel and the show matched, Home Video not found
+        _tmdb.MovieDetails[45745] = _tmdb.MovieDetails[45745] with { Overview = "Updated overview." };
+        _tmdb.Calls.Clear();
+
+        var summary = await _service.RefreshAllAsync();
+
+        Assert.Equal((2, 1), (summary!.Matched, summary.NotFound));
+        Assert.Contains(_tmdb.Calls, c => c.Contains("Home Video"));   // searched again
+        var sintel = (await All<Movie>()).Single(m => m.TmdbId == 45745);
+        Assert.Equal(("Updated overview.", MetadataStatus.Matched), (sintel.Overview, sintel.MetadataStatus));
+    }
+
+    [Fact]
+    public async Task Refresh_all_keeps_manual_matches_manual()
+    {
+        await ScanMovies(@"Home Video (2015)\Home Video (2015).mkv");
+        await _service.ApplyMatchAsync(LibraryKind.Movies, (await Single<Movie>()).Id, 45745);
+        _tmdb.Calls.Clear();
+
+        await _service.RefreshAllAsync();
+
+        Assert.DoesNotContain(_tmdb.Calls, c => c.StartsWith("search"));
+        Assert.Equal((MetadataStatus.Manual, 45745), ((await Single<Movie>()).MetadataStatus, (await Single<Movie>()).TmdbId!.Value));
+    }
+
+    [Fact]
+    public async Task Refresh_all_skips_missing_items()
+    {
+        await ScanMovies(@"Sintel (2010)\Sintel (2010).mkv");
+        await using (var db = _db.CreateDbContext())
+            await db.Movies.ExecuteUpdateAsync(s => s.SetProperty(m => m.IsMissing, true));
+        _tmdb.Calls.Clear();
+
+        await _service.RefreshAllAsync();
+
+        Assert.DoesNotContain(_tmdb.Calls, c => c.Contains("Sintel") || c.Contains("45745"));
+    }
+
+    [Theory]
+    [InlineData(true, TmdbConnection.Connected)]
+    [InlineData(false, TmdbConnection.Unreachable)]
+    public async Task Check_connection_reports_the_api_state(bool online, TmdbConnection expected)
+    {
+        _tmdb.Online = online;
+        Assert.Equal(expected, await _service.CheckConnectionAsync());
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private async Task ScanMovies(params string[] files)

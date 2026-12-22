@@ -28,7 +28,13 @@
     <PlatformTarget>x64</PlatformTarget>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
-    <!-- ApplicationIcon is added in Phase 12 once Assets\layover.ico exists -->
+    <!-- Made from the logo in Themes\Brand.xaml by tools\make-icon.cs -->
+    <ApplicationIcon>Assets\layover.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Also a WPF resource, for the window title bars and the taskbar -->
+    <Resource Include="Assets\layover.ico" />
+  </ItemGroup>
 
 </Project>

@@ -3,6 +3,7 @@ using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
+using Layover.App.Controls;
 using Layover.App.Messages;
 using Layover.App.Navigation;
 using Layover.Core.Services;
@@ -19,6 +20,7 @@ public partial class ShellViewModel : ObservableObject
     private readonly ILibraryScanner _scanner;
     private readonly IMetadataService _metadata;
     private readonly ISettingsService _settings;
+    private readonly IImageCache _images;
     private readonly ILogger<ShellViewModel> _log;
     private readonly DispatcherTimer _hideStatusTimer = new() { Interval = TimeSpan.FromSeconds(4) };
 
@@ -38,12 +40,13 @@ public partial class ShellViewModel : ObservableObject
     private string _scanStatusText = "";
 
     public ShellViewModel(INavigationService navigation, ILibraryScanner scanner, IMetadataService metadata,
-                          ISettingsService settings, ILogger<ShellViewModel> log)
+                          ISettingsService settings, IImageCache images, ILogger<ShellViewModel> log)
     {
         _navigation = navigation;
         _scanner = scanner;
         _metadata = metadata;
         _settings = settings;
+        _images = images;
         _log = log;
 
         _navigation.Navigated += (_, _) =>
@@ -126,6 +129,62 @@ public partial class ShellViewModel : ObservableObject
         ScanStatusText = DescribeScan(scan, metadata);
         _hideStatusTimer.Stop();
         _hideStatusTimer.Start();
+    }
+
+    /// <summary>
+    /// Fetches details again for the whole library, optionally after deleting the image cache (the images come
+    /// back with the details, so that needs TMDB too). Progress shows in the status pill.
+    /// </summary>
+    /// <returns>Null once it has run, or a message for the user saying why it couldn't start.</returns>
+    public async Task<string?> RefreshAllMetadataAsync(bool clearImagesFirst)
+    {
+        if (IsScanning) return "A scan is running. Try again when it has finished.";
+
+        IsScanning = true;   // claims the pill, and stops a second click starting another run
+        ShowScanProgress(new ScanProgress("Connecting to TMDB", 0, 0, null));
+        var connection = await _metadata.CheckConnectionAsync();
+        if (connection != TmdbConnection.Connected)
+        {
+            IsScanning = false;
+            IsScanStatusVisible = false;
+            return ConnectionMessage(connection);
+        }
+
+        if (clearImagesFirst)
+        {
+            var freed = await Task.Run(_images.Clear);
+            ImageLoader.ClearMemoryCache();
+            _log.LogInformation("Cleared {Mb:0.0} MB of cached images before refreshing", freed / 1048576.0);
+        }
+
+        MetadataSummary? summary = null;
+        try { summary = await _metadata.RefreshAllAsync(new Progress<ScanProgress>(ShowScanProgress)); }
+        catch (Exception ex) { _log.LogError(ex, "Refreshing all metadata failed"); }
+        WeakReferenceMessenger.Default.Send(new LibraryChangedMessage());
+
+        IsScanning = false;
+        IsScanStatusVisible = true;
+        ScanStatusText = summary is null ? "Details couldn't be refreshed" : DescribeRefresh(summary);
+        _hideStatusTimer.Stop();
+        _hideStatusTimer.Start();
+        return null;
+    }
+
+    /// <summary>What to tell the user when TMDB can't be used.</summary>
+    public static string ConnectionMessage(TmdbConnection connection) => connection switch
+    {
+        TmdbConnection.Connected => "Connected to TMDB.",
+        TmdbConnection.NoKey => "There's no TMDB API key yet. Add one under Metadata.",
+        TmdbConnection.KeyRejected => "TMDB didn't accept the API key. Check it under Metadata.",
+        _ => "Couldn't reach TMDB. Check your internet connection.",
+    };
+
+    internal static string DescribeRefresh(MetadataSummary m)
+    {
+        var text = $"Refreshed {Count(m.Matched, "item")}";
+        if (m.NotFound > 0) text += $" · {m.NotFound} not found on TMDB";
+        if (m.Failed > 0) text += " · some details will be fetched later";
+        return text;
     }
 
     internal static string DescribeScan(ScanSummary? s, MetadataSummary? m = null)

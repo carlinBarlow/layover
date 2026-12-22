@@ -4,8 +4,9 @@
         xmlns:controls="clr-namespace:Layover.App.Controls"
         xmlns:vm="clr-namespace:Layover.App.ViewModels"
         Title="Layover"
-        Width="1400" Height="860" MinWidth="960" MinHeight="600"
+        MinWidth="960" MinHeight="600"
         WindowStartupLocation="CenterScreen"
+        Icon="/Assets/layover.ico"
         Background="{StaticResource BgBrush}"
         Foreground="{StaticResource TextPrimaryBrush}"
         FontFamily="{StaticResource AppFont}"
@@ -26,12 +27,8 @@
         <Border Background="{StaticResource SurfaceBrush}">
             <DockPanel>
                 <!-- Brand mark -->
-                <Border DockPanel.Dock="Top" Width="40" Height="40" Margin="0,16,0,16" CornerRadius="10"
-                        Background="{StaticResource AccentBrush}" ToolTip="Layover">
-                    <TextBlock Text="&#xE768;" Style="{StaticResource IconText}" FontSize="18"
-                               Foreground="{StaticResource TextOnAccentBrush}"
-                               HorizontalAlignment="Center" VerticalAlignment="Center" Margin="2,0,0,0"/>
-                </Border>
+                <Image DockPanel.Dock="Top" Width="44" Height="44" Margin="0,14,0,14"
+                       Source="{StaticResource LayoverLogo}" ToolTip="Layover"/>
 
                 <controls:NavRailButton DockPanel.Dock="Bottom" Margin="0,0,0,12"
                                         Glyph="&#xE713;" Content="Settings"

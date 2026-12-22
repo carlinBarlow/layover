@@ -24,6 +24,13 @@ public sealed class FakeTmdbApi : ITmdbApi
         return Task.FromResult(Online);
     }
 
+    public Task<TmdbConnection> CheckConnectionAsync(string? apiKeyToTry, CancellationToken ct)
+    {
+        Calls.Add(apiKeyToTry is null ? "check" : $"check {apiKeyToTry}");
+        return Task.FromResult(!IsConfigured && apiKeyToTry is null ? TmdbConnection.NoKey
+                               : Online ? TmdbConnection.Connected : TmdbConnection.Unreachable);
+    }
+
     public Task<IReadOnlyList<TmdbSearchResult>> SearchMoviesAsync(string query, int? year, CancellationToken ct) =>
         Search("search-movie", Movies, query, year);
 
@@ -70,4 +77,7 @@ public sealed class FakeImageCache : IImageCache
         Downloads.Add($"{category}/{tmdbId}/{fileName} {size}");
         return Task.FromResult<string?>($@"C:\cache\{category}\{tmdbId}\{fileName}.jpg");
     }
+
+    public long SizeInBytes() => 0;
+    public long Clear() => 0;
 }

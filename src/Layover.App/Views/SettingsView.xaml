@@ -125,68 +125,193 @@
                     </Grid>
 
                     <TextBlock Text="Tracks you pick in the player are remembered for that movie or episode."
-                               Style="{StaticResource CaptionText}" Margin="0,20,0,0"/>
+                               Style="{StaticResource CaptionText}" Margin="0,12,0,0"/>
+
+                    <Grid Margin="0,20,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Hardware decoding" Style="{StaticResource BodyText}"/>
+                            <TextBlock Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                       Text="Lets the graphics chip decode video, which saves battery. Turn it off if a video shows glitches or green blocks. Applies from the next video."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" Margin="24,0,0,0" VerticalAlignment="Center"
+                                  IsChecked="{Binding HardwareDecoding}" AutomationProperties.Name="Hardware decoding"/>
+                    </Grid>
                 </StackPanel>
             </Border>
 
             <!-- Metadata -->
             <TextBlock Text="Metadata" Style="{StaticResource SectionTitle}" Margin="0,16,0,12"/>
             <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="TMDB API key" Style="{StaticResource BodyText}"/>
+                            <TextBlock Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                       Text="Used to download posters, descriptions and episode details while you're online. Get a free key at themoviedb.org, under Settings, API."/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" Margin="24,2,0,0">
+                            <!-- Green when a key was found, red when not -->
+                            <Ellipse Width="8" Height="8" Margin="0,0,8,0">
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse">
+                                        <Setter Property="Fill" Value="{StaticResource DangerBrush}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasTmdbKey}" Value="True">
+                                                <Setter Property="Fill" Value="{StaticResource WatchedBrush}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                            <TextBlock Text="{Binding TmdbKeyStatus}" Style="{StaticResource MetaText}" FontSize="14"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- The key is never shown: the box starts empty, and Save with it empty removes a saved key -->
+                    <Grid Margin="0,14,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <PasswordBox x:Name="ApiKeyBox" AutomationProperties.Name="TMDB API key" KeyDown="ApiKeyBox_KeyDown"/>
+                        <Button Grid.Column="1" Style="{StaticResource PrimaryButton}" Padding="16,8" Margin="8,0,0,0"
+                                Content="Save" Click="SaveApiKey_Click" AutomationProperties.Name="Save API key"
+                                IsEnabled="{Binding CanSaveKey}"/>
+                        <Button Grid.Column="2" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                                Content="Test connection" Command="{Binding TestConnectionCommand}"/>
+                    </Grid>
+                    <TextBlock Text="{Binding ConnectionMessage}" Style="{StaticResource MetaText}" Margin="0,8,0,0" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite"
+                               Visibility="{Binding ConnectionMessage, Converter={StaticResource NotEmptyToVisibility}}"/>
+                    <TextBlock Style="{StaticResource CaptionText}" Margin="0,8,0,0"
+                               Text="Leave the box empty and press Save to remove the saved key."
+                               Visibility="{Binding HasSavedKey, Converter={StaticResource BoolToVisibility}}"/>
+
+                    <Grid Margin="0,20,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Metadata language" Style="{StaticResource BodyText}"/>
+                            <TextBlock Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                       Text="Titles and descriptions are fetched in this language. To update what's already there, use Refresh all details below."/>
+                        </StackPanel>
+                        <ComboBox Grid.Column="1" Margin="24,0,0,0" VerticalAlignment="Center"
+                                  ItemsSource="{Binding MetadataLanguageOptions}" SelectedItem="{Binding MetadataLanguage}"
+                                  AutomationProperties.Name="Metadata language"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- General -->
+            <TextBlock Text="General" Style="{StaticResource SectionTitle}" Margin="0,16,0,12"/>
+            <Border Style="{StaticResource Card}">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <StackPanel>
-                        <TextBlock Text="TMDB API key" Style="{StaticResource BodyText}"/>
-                        <TextBlock Text="Used to download posters, descriptions and episode details while you're online."
-                                   Style="{StaticResource MetaText}" Margin="0,4,0,0"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Scan libraries on startup" Style="{StaticResource BodyText}"/>
+                        <TextBlock Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                   Text="Looks for new and removed files each time Layover opens. A drive plugged in later is scanned when it appears."/>
                     </StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="24,0,0,0">
-                        <!-- Green when a key was found, red when not -->
-                        <Ellipse Width="8" Height="8" Margin="0,0,8,0">
-                            <Ellipse.Style>
-                                <Style TargetType="Ellipse">
-                                    <Setter Property="Fill" Value="{StaticResource DangerBrush}"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding HasTmdbKey}" Value="True">
-                                            <Setter Property="Fill" Value="{StaticResource WatchedBrush}"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Ellipse.Style>
-                        </Ellipse>
-                        <TextBlock Text="{Binding TmdbKeyStatus}" Style="{StaticResource MetaText}" FontSize="14"
-                                   VerticalAlignment="Center"/>
-                    </StackPanel>
+                    <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" Margin="24,0,0,0" VerticalAlignment="Center"
+                              IsChecked="{Binding ScanOnStartup}" AutomationProperties.Name="Scan libraries on startup"/>
                 </Grid>
             </Border>
 
-            <!-- About -->
-            <TextBlock Text="About" Style="{StaticResource SectionTitle}" Margin="0,16,0,12"/>
+            <!-- Maintenance -->
+            <TextBlock Text="Maintenance" Style="{StaticResource SectionTitle}" Margin="0,16,0,12"/>
             <Border Style="{StaticResource Card}">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource BodyText}">
-                        <Run Text="Layover" FontWeight="SemiBold"/>
-                        <Run Text="{Binding Version, Mode=OneWay}" Foreground="{StaticResource TextSecondaryBrush}"/>
-                    </TextBlock>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Refresh all details" Style="{StaticResource BodyText}"/>
+                            <TextBlock Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                       Text="Fetches details again for every movie and show, and tries again for ones that weren't found."/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Refresh" Style="{StaticResource GhostButton}" Margin="24,0,0,0"
+                                Command="{Binding RefreshAllMetadataCommand}" AutomationProperties.Name="Refresh all details"/>
+                    </Grid>
 
-                    <Grid Margin="0,16,0,0">
+                    <Grid Margin="0,20,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Image cache" Style="{StaticResource BodyText}"/>
+                            <TextBlock Text="{Binding ImageCacheSize}" Style="{StaticResource MetaText}" Margin="0,4,0,0"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Clear and download again" Style="{StaticResource GhostButton}" Margin="24,0,0,0"
+                                Command="{Binding ClearImageCacheCommand}" AutomationProperties.Name="Clear image cache"/>
+                    </Grid>
+
+                    <Grid Margin="0,20,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Logs" Style="{StaticResource BodyText}"/>
+                            <TextBlock Text="{Binding LogsFolder}" Style="{StaticResource MetaText}" Margin="0,4,0,0"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding LogsFolder}"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Open folder" Style="{StaticResource GhostButton}" Margin="24,0,0,0"
+                                Command="{Binding OpenLogsFolderCommand}" AutomationProperties.Name="Open logs folder"/>
+                    </Grid>
+
+                    <Grid Margin="0,20,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="Data folder" Style="{StaticResource BodyText}"/>
-                            <TextBlock Text="{Binding DataFolder}" Style="{StaticResource MetaText}" Margin="0,4,0,0"/>
+                            <TextBlock Text="{Binding DataFolder}" Style="{StaticResource MetaText}" Margin="0,4,0,0"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding DataFolder}"/>
                         </StackPanel>
-                        <Button Grid.Column="1" Content="Open folder" Style="{StaticResource GhostButton}"
-                                Command="{Binding OpenDataFolderCommand}" Margin="24,0,0,0"/>
+                        <Button Grid.Column="1" Content="Open folder" Style="{StaticResource GhostButton}" Margin="24,0,0,0"
+                                Command="{Binding OpenDataFolderCommand}" AutomationProperties.Name="Open data folder"/>
                     </Grid>
+                </StackPanel>
+            </Border>
 
-                    <!-- Required by the TMDB terms of use -->
-                    <TextBlock Text="This product uses the TMDB API but is not endorsed or certified by TMDB."
-                               Style="{StaticResource CaptionText}" Margin="0,20,0,0"/>
+            <!-- About -->
+            <TextBlock Text="About" Style="{StaticResource SectionTitle}" Margin="0,16,0,12"/>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <Image Source="{StaticResource LayoverLogo}" Width="40" Height="40" Margin="0,0,14,0"/>
+                        <TextBlock Style="{StaticResource BodyText}" VerticalAlignment="Center">
+                            <Run Text="Layover" FontWeight="SemiBold"/>
+                            <Run Text="{Binding Version, Mode=OneWay}" Foreground="{StaticResource TextSecondaryBrush}"/>
+                        </TextBlock>
+                    </StackPanel>
+
+                    <!-- Required by the TMDB terms of use: their logo and this exact sentence -->
+                    <StackPanel Orientation="Horizontal" Margin="0,20,0,0">
+                        <Image Source="{StaticResource TmdbLogo}" Height="14" Margin="0,0,14,0" VerticalAlignment="Center"
+                               AutomationProperties.Name="TMDB logo"/>
+                        <TextBlock Text="This product uses the TMDB API but is not endorsed or certified by TMDB."
+                                   Style="{StaticResource CaptionText}" VerticalAlignment="Center"/>
+                    </StackPanel>
                 </StackPanel>
             </Border>
         </StackPanel>

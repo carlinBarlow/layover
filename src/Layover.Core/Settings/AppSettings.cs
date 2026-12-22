@@ -20,7 +20,10 @@ public class AppSettings
     // General
     public bool ScanOnStartup { get; set; } = true;
 
-    // Main window
+    // Main window, in WPF units. Left and Top stay null until the window has been closed once.
     public double WindowWidth { get; set; } = 1400;
     public double WindowHeight { get; set; } = 860;
+    public double? WindowLeft { get; set; }
+    public double? WindowTop { get; set; }
+    public bool WindowMaximized { get; set; }
 }

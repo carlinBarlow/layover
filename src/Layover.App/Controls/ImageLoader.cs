@@ -33,6 +33,9 @@ public static class ImageLoader
     // Weak references: bitmaps stay shared while some card shows them, and the GC can drop the rest
     private static readonly ConcurrentDictionary<(string Path, int Width), WeakReference<BitmapSource>> Cache = new();
 
+    /// <summary>Forgets decoded images, after the files behind them were deleted or replaced.</summary>
+    public static void ClearMemoryCache() => Cache.Clear();
+
     private static void OnPathChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         if (d is not Image image) return;
