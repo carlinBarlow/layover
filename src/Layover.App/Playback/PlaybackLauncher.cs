@@ -72,7 +72,14 @@ public interface IPlaybackLauncher
     /// <param name="fromStart">Ignore the saved position ("Start over").</param>
     Task PlayAsync(MediaKind kind, int id, bool fromStart = false);
 
+    /// <summary>Plays a trailer or featurette from the start, without saving progress.</summary>
+    /// <param name="subtitle">Shown under the title, e.g. "Trailer".</param>
+    Task PlayExtraAsync(string filePath, string title, string? subtitle);
+
     bool IsPlayerOpen { get; }
+
+    /// <summary>Brings the player to the front, out of the mini player if it's in it.</summary>
+    void ShowFullPlayer();
 
     /// <summary>Closes the player (saving progress first). Completes when it has closed.</summary>
     Task CloseAsync();
@@ -85,6 +92,8 @@ public sealed class PlaybackLauncher(IServiceProvider services, IPlaybackPrepare
 
     public bool IsPlayerOpen => _window is not null;
 
+    public void ShowFullPlayer() => _window?.ShowFullPlayer();
+
     public async Task PlayAsync(MediaKind kind, int id, bool fromStart = false)
     {
         var prepared = await preparer.PrepareAsync(kind, id, fromStart);
@@ -94,11 +103,30 @@ public sealed class PlaybackLauncher(IServiceProvider services, IPlaybackPrepare
             return;
         }
 
+        await OpenAsync(request);
+        log.LogDebug("Opened the player for {Kind} {Id}", kind, id);
+    }
+
+    public async Task PlayExtraAsync(string filePath, string title, string? subtitle)
+    {
+        var subtitles = await Task.Run(() => File.Exists(filePath) ? SubtitleFinder.FindSidecars(filePath).ToList() : null);
+        if (subtitles is null)
+        {
+            dialogs.ShowError("Can't play this", "The file wasn't found. It may have been moved, renamed or deleted.");
+            return;
+        }
+        var item = new PlayableInfo(MediaKind.Movie, 0, filePath, title, subtitle, IsUnavailable: false, IsExtra: true);
+        await OpenAsync(new PlaybackRequest(item, 0, new PlaybackState(), subtitles));
+        log.LogDebug("Opened the player for extra {Path}", filePath);
+    }
+
+    private async Task OpenAsync(PlaybackRequest request)
+    {
         await CloseAsync();
         var vm = services.GetRequiredService<PlayerViewModel>();
         vm.Load(request);
 
-        var window = new PlayerWindow(vm) { Owner = Application.Current.MainWindow };
+        var window = new PlayerWindow(vm, services.GetRequiredService<ISettingsService>()) { Owner = Application.Current.MainWindow };
         window.Closed += (_, _) =>
         {
             if (_window == window) _window = null;
@@ -107,7 +135,6 @@ public sealed class PlaybackLauncher(IServiceProvider services, IPlaybackPrepare
         };
         _window = window;
         window.Show();
-        log.LogDebug("Opened the player for {Kind} {Id}", kind, id);
     }
 
     public Task CloseAsync() => _window?.CloseAndWaitAsync() ?? Task.CompletedTask;

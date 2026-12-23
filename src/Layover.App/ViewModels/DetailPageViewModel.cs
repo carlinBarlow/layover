@@ -5,7 +5,9 @@ using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Layover.App.Messages;
 using Layover.App.Navigation;
+using Layover.App.Playback;
 using Layover.App.Services;
+using Layover.Core;
 using Layover.Core.Models;
 using Layover.Core.Services;
 using Microsoft.Extensions.Logging;
@@ -15,8 +17,15 @@ namespace Layover.App.ViewModels;
 /// <summary>What the movie and show pages share: loading by id, Fix match, Refresh metadata, Show in folder.</summary>
 public abstract partial class DetailPageViewModel : ObservableObject, INavigationAware
 {
-    protected DetailPageViewModel(IMetadataService metadata, IDialogService dialogs, ILogger log)
+    private readonly IExtrasService _extrasService;
+    /// <summary>Opens the player; shared by the pages' Play buttons and the Extras row.</summary>
+    protected IPlaybackLauncher Player { get; }
+
+    protected DetailPageViewModel(IMetadataService metadata, IDialogService dialogs, IExtrasService extras,
+                                  IPlaybackLauncher player, ILogger log)
     {
+        _extrasService = extras;
+        Player = player;
         Metadata = metadata;
         Dialogs = dialogs;
         Log = log;
@@ -59,6 +68,31 @@ public abstract partial class DetailPageViewModel : ObservableObject, INavigatio
     protected virtual int? ItemIdFrom(object? parameter) => parameter as int?;
 
     protected abstract Task ReloadAsync();
+
+    // ------------------------------------------------------------------ extras
+
+    /// <summary>Trailers, featurettes and other bonus videos found next to the title.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasExtras))]
+    private IReadOnlyList<ExtraInfo> _extras = [];
+
+    public bool HasExtras => Extras.Count > 0;
+
+    /// <summary>Looks on disk (quick, but off the UI thread); nothing for a title on an unplugged drive.</summary>
+    protected async Task LoadExtrasAsync(LibraryItemKind kind, bool available)
+    {
+        if (!available) { Extras = []; return; }
+        try
+        {
+            var found = await _extrasService.GetExtrasAsync(kind, ItemId);
+            if (!found.SequenceEqual(Extras)) Extras = found;
+        }
+        catch (Exception ex) { Log.LogDebug(ex, "Looking for extras failed"); }
+    }
+
+    [RelayCommand]
+    private Task PlayExtra(ExtraInfo? extra) =>
+        extra is null ? Task.CompletedTask : Player.PlayExtraAsync(extra.FilePath, extra.Title, extra.Label);
 
     /// <summary>"Details not found on TMDB" and similar, shown under the title; null when matched.</summary>
     protected static string? StatusNoteFor(MetadataStatus status) => status switch

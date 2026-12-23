@@ -430,6 +430,35 @@ public sealed class LibraryReader(IDbContextFactory<LayoverDbContext> dbFactory)
         return entries;
     }
 
+    // ------------------------------------------------------------------ files
+
+    public async Task<IReadOnlyList<MediaFileInfo>> GetMediaFilesAsync(CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var queued = (await db.CollectionItems.AsNoTracking()
+                .Where(i => db.Collections.Any(c => c.Id == i.CollectionId && c.IsFlightQueue))
+                .Select(i => new { i.Kind, i.MediaId })
+                .ToListAsync(ct))
+            .Select(i => (i.Kind == LibraryItemKind.Movie ? MediaKind.Movie : MediaKind.Episode, i.MediaId))
+            .ToHashSet();
+
+        var movies = await db.Movies.AsNoTracking()
+            .Where(m => !m.IsMissing)
+            .Select(m => new { m.Id, m.FilePath, m.FileSize, m.FileModifiedUtc, m.DateAddedUtc, m.LibraryFolder.IsAvailable })
+            .ToListAsync(ct);
+        var episodes = await db.Episodes.AsNoTracking()
+            .Where(e => !e.IsMissing)
+            .Select(e => new { e.Id, e.FilePath, e.FileSize, e.FileModifiedUtc, e.DateAddedUtc,
+                               IsAvailable = db.Series.Any(s => s.Id == e.SeriesId && s.LibraryFolder.IsAvailable) })
+            .ToListAsync(ct);
+
+        return movies.Select(m => new MediaFileInfo(MediaKind.Movie, m.Id, m.FilePath, m.FileSize, m.FileModifiedUtc,
+                                                    m.DateAddedUtc, m.IsAvailable, queued.Contains((MediaKind.Movie, m.Id))))
+            .Concat(episodes.Select(e => new MediaFileInfo(MediaKind.Episode, e.Id, e.FilePath, e.FileSize, e.FileModifiedUtc,
+                                                           e.DateAddedUtc, e.IsAvailable, queued.Contains((MediaKind.Episode, e.Id)))))
+            .ToList();
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private sealed record MovieRow(int Id, string Title, string SortTitle, int? Year, string? PosterPath, double? Rating,

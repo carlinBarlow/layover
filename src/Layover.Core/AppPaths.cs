@@ -19,6 +19,9 @@ public static class AppPaths
     public static string Logs     => Path.Combine(Root, "logs");
     public static string Settings => Path.Combine(Root, "settings.json");
 
+    /// <summary>Seek bar preview frames, one folder per title.</summary>
+    public static string Trickplay => Path.Combine(Root, "trickplay");
+
     public static void EnsureCreated()
     {
         Directory.CreateDirectory(Root);

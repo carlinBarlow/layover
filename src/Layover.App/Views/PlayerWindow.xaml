@@ -12,12 +12,25 @@
     <vlc:VideoView x:Name="Video" Background="Black">
         <!-- Almost transparent rather than Transparent: fully clear pixels of a layered window let the mouse through -->
         <Grid x:Name="Overlay" Background="#01000000" TextElement.FontFamily="{StaticResource AppFont}"
-              MouseMove="Overlay_MouseMove" MouseLeftButtonDown="Overlay_MouseLeftButtonDown" MouseWheel="Overlay_MouseWheel">
+              MouseMove="Overlay_MouseMove" MouseLeave="Overlay_MouseLeave" MouseLeftButtonDown="Overlay_MouseLeftButtonDown" MouseWheel="Overlay_MouseWheel">
 
-            <!-- Big play symbol while paused -->
+            <!-- Big play symbol while paused (the mini player has its own play button there) -->
             <Border Width="96" Height="96" CornerRadius="48" Background="#80000000" IsHitTestVisible="False"
-                    HorizontalAlignment="Center" VerticalAlignment="Center"
-                    Visibility="{Binding IsPaused, Converter={StaticResource BoolToVisibility}}">
+                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding IsPaused}" Value="True"/>
+                                    <Condition Binding="{Binding IsMini}" Value="False"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </MultiDataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
                 <TextBlock Text="&#xE768;" Style="{StaticResource IconText}" FontSize="40" Foreground="White"
                            HorizontalAlignment="Center" VerticalAlignment="Center" Margin="6,0,0,0"/>
             </Border>
@@ -59,12 +72,22 @@
                                     AutomationProperties.Name="Seek"
                                     ValueChanged="Seek_ValueChanged"
                                     Thumb.DragStarted="Seek_DragStarted" Thumb.DragCompleted="Seek_DragCompleted"
-                                    MouseMove="Seek_MouseMove" MouseLeave="Seek_MouseLeave"/>
+                                    MouseMove="Seek_MouseMove" MouseLeave="Seek_MouseLeave" SizeChanged="Seek_SizeChanged"/>
+                            <!-- Chapter starts: small notches cut into the bar, drawn in code-behind -->
+                            <Canvas x:Name="ChapterMarks" IsHitTestVisible="False"/>
                             <!-- Time under the mouse, shown above the bar while hovering -->
                             <Canvas IsHitTestVisible="False">
-                                <Border x:Name="SeekPreview" Canvas.Bottom="26" Background="#E6171A21" CornerRadius="4"
+                                <Border x:Name="SeekPreview" Canvas.Bottom="26" Background="#E6171A21" CornerRadius="6"
                                         Padding="8,4" Visibility="Collapsed">
-                                    <TextBlock x:Name="SeekPreviewText" FontSize="13" Foreground="White"/>
+                                    <StackPanel>
+                                        <!-- The frame at that point, once seek previews have been made for this file -->
+                                        <Border x:Name="SeekPreviewFrame" CornerRadius="3" Margin="-4,0,-4,6" Visibility="Collapsed"
+                                                ClipToBounds="True">
+                                            <Image x:Name="SeekPreviewImage" Width="224" Stretch="Uniform"
+                                                   RenderOptions.BitmapScalingMode="HighQuality"/>
+                                        </Border>
+                                        <TextBlock x:Name="SeekPreviewText" FontSize="13" Foreground="White" HorizontalAlignment="Center"/>
+                                    </StackPanel>
                                 </Border>
                             </Canvas>
                         </Grid>
@@ -101,6 +124,8 @@
                                     ToolTip="Subtitles (S)" AutomationProperties.Name="Subtitles"/>
                             <Button Style="{StaticResource PlayerButton}" Content="&#xE8D6;" Margin="4,0,0,0" Click="AudioButton_Click"
                                     ToolTip="Audio (A)" AutomationProperties.Name="Audio"/>
+                            <Button Style="{StaticResource PlayerButton}" Content="&#xE8A7;" Margin="4,0,0,0"
+                                    Click="Mini_Click" ToolTip="Mini player (I)" AutomationProperties.Name="Mini player"/>
                             <Button Style="{StaticResource PlayerButton}" Content="{Binding FullscreenGlyph}" Margin="4,0,0,0"
                                     Click="Fullscreen_Click" ToolTip="Full screen (F)" AutomationProperties.Name="Full screen"/>
                         </StackPanel>
@@ -189,7 +214,7 @@
             </Button>
 
             <!-- ===== Up next, when an episode ends ===== -->
-            <Border Style="{StaticResource PlayerMenu}" Padding="20" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+            <Border x:Name="UpNextCard" Style="{StaticResource PlayerMenu}" Padding="20" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                     Margin="0,0,32,132" Visibility="{Binding IsUpNextVisible, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel Width="360">
                     <TextBlock Text="UP NEXT" Style="{StaticResource PlayerMenuHeader}" Margin="0,0,0,10"/>
@@ -227,7 +252,7 @@
             </Border>
 
             <!-- ===== The file can't be played ===== -->
-            <Border Style="{StaticResource PlayerMenu}" Padding="32,28" HorizontalAlignment="Center" VerticalAlignment="Center"
+            <Border x:Name="ErrorCard" Style="{StaticResource PlayerMenu}" Padding="32,28" HorizontalAlignment="Center" VerticalAlignment="Center"
                     Visibility="{Binding ErrorMessage, Converter={StaticResource NotEmptyToVisibility}}">
                 <StackPanel MaxWidth="420">
                     <TextBlock Text="&#xE7BA;" Style="{StaticResource IconText}" FontSize="32" Foreground="{StaticResource DangerBrush}"
@@ -237,6 +262,39 @@
                             Click="Close_Click"/>
                 </StackPanel>
             </Border>
+
+            <!-- ===== Mini player controls: shown on hover instead of the two bars ===== -->
+            <Grid x:Name="MiniBar" Visibility="Collapsed" Opacity="0">
+                <Border Background="#73000000" IsHitTestVisible="False"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,6,0">
+                    <Button Style="{StaticResource PlayerButton}" Width="36" Height="36" FontSize="14" Content="&#xE740;"
+                            Click="Mini_Click" ToolTip="Back to the full player (I)" AutomationProperties.Name="Leave mini player"/>
+                    <Button Style="{StaticResource PlayerButton}" Width="36" Height="36" FontSize="14" Content="&#xE711;"
+                            Click="Close_Click" ToolTip="Close (Esc)" AutomationProperties.Name="Close player"/>
+                </StackPanel>
+                <TextBlock Text="{Binding Title}" Foreground="White" FontSize="13" FontWeight="SemiBold" Margin="12,14,96,0"
+                           VerticalAlignment="Top" TextTrimming="CharacterEllipsis" IsHitTestVisible="False"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Button Style="{StaticResource PlayerButton}" Content="&#xEB9E;"
+                            Command="{Binding SkipCommand}" CommandParameter="-10" ToolTip="Back 10 seconds (Left)"
+                            AutomationProperties.Name="Back 10 seconds"/>
+                    <Button Style="{StaticResource PlayerButton}" Content="{Binding PlayPauseGlyph}" FontSize="28" Width="60" Height="60"
+                            Margin="12,0" Command="{Binding TogglePlayCommand}" ToolTip="Play or pause (Space)"
+                            AutomationProperties.Name="Play or pause"/>
+                    <Button Style="{StaticResource PlayerButton}" Content="&#xEB9D;"
+                            Command="{Binding SkipCommand}" CommandParameter="10" ToolTip="Forward 10 seconds (Right)"
+                            AutomationProperties.Name="Forward 10 seconds"/>
+                </StackPanel>
+                <Grid VerticalAlignment="Bottom" Margin="12,0,12,8" IsHitTestVisible="False">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <ProgressBar Style="{StaticResource CardProgress}" VerticalAlignment="Center" Margin="0,0,10,0"
+                                 Minimum="0" Maximum="{Binding LengthMs, Mode=OneWay}" Value="{Binding TimeMs, Mode=OneWay}"/>
+                    <TextBlock Grid.Column="1" Text="{Binding TimeText}" Foreground="#D9FFFFFF" FontSize="12"/>
+                </Grid>
+            </Grid>
 
             <!-- Short feedback: "Subtitles: English", "Volume 60%" -->
             <Border x:Name="Toast" Style="{StaticResource PlayerToast}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,110,0,0">

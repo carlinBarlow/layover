@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using Layover.App.Controls;
 using Layover.App.Interop;
 using Layover.App.Playback;
 using Layover.App.Services;
@@ -30,6 +31,9 @@ public partial class ShellWindow : Window
         Height = settings.Current.WindowHeight;
         RestorePlacement();   // before Show, so the window opens in place rather than jumping there
 
+        // Arrow keys move between cards, rows and the nav rail (the search panel handles its own)
+        PreviewKeyDown += (_, e) => { if (!_vm.Search.IsOpen) DirectionalFocus.Handle(e); };
+
         // The search box takes focus as the panel opens; focus goes back to the page when it closes
         vm.Search.PropertyChanged += (_, e) =>
         {
@@ -48,6 +52,34 @@ public partial class ShellWindow : Window
     }
 
     private IInputElement? _focusBeforeSearch;
+
+    // ------------------------------------------------------------------ controller
+
+    /// <summary>
+    /// A controller press in the library: the D-pad or stick moves focus, A opens, B goes back (or closes search
+    /// or a menu), Start opens the focused item's menu, and View brings back a mini player.
+    /// </summary>
+    public void HandlePad(PadButton button)
+    {
+        if (button == PadButton.Back)
+        {
+            if (_player.IsPlayerOpen) _player.ShowFullPlayer();
+            return;
+        }
+        if (button == PadButton.B && !_vm.Search.IsOpen && !GamepadService.IsInMenu())
+        {
+            if (_vm.GoBackCommand.CanExecute(null)) _vm.GoBackCommand.Execute(null);
+            return;
+        }
+        // Nothing to move from yet (just opened, or the mouse was used last): start on the page's first item
+        var isDirection = button is PadButton.Up or PadButton.Down or PadButton.Left or PadButton.Right;
+        if (isDirection && !_vm.Search.IsOpen && Keyboard.FocusedElement is null or Window or UIElement { IsVisible: false })
+        {
+            PageHost.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+            return;
+        }
+        GamepadService.Navigate(button);
+    }
 
     // ------------------------------------------------------------------ search panel
 

@@ -8,6 +8,7 @@ using Layover.Infrastructure.Scanning;
 using Layover.Infrastructure.Settings;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Layover.Infrastructure;
 
@@ -25,6 +26,8 @@ public static class InfrastructureServiceCollectionExtensions
         // One shared scanner, so a scan started anywhere is visible everywhere
         services.AddSingleton<ILibraryScanner, LibraryScanner>();
         services.AddSingleton<ILibraryFolderService, LibraryFolderService>();
+        services.AddSingleton(sp => new LibraryWatcher(sp.GetRequiredService<ILibraryFolderService>(), sp.GetRequiredService<ILibraryScanner>(),
+            sp.GetRequiredService<ISettingsService>(), sp.GetRequiredService<ILogger<LibraryWatcher>>()));
         services.AddSingleton<ILibraryReader, LibraryReader>();
 
         // TMDB metadata and the offline image cache
@@ -40,9 +43,12 @@ public static class InfrastructureServiceCollectionExtensions
         // Watch progress, and movie tech info (the app registers the IMediaProbe it needs)
         services.AddSingleton<IPlaybackStateService, PlaybackStateService>();
         services.AddSingleton<IMediaInfoService, MediaInfoService>();
+        services.AddSingleton(_ => new TrickplayStore());
 
         // Collections and the Flight Queue
         services.AddSingleton<ICollectionService, CollectionService>();
+        services.AddSingleton<IExtrasService, ExtrasService>();
+        services.AddSingleton<IRenameService, RenameService>();
         return services;
     }
 }

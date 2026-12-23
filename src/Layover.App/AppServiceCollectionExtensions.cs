@@ -17,6 +17,9 @@ public static class AppServiceCollectionExtensions
         services.AddSingleton<IDialogService, DialogService>();
         services.AddSingleton<DriveMonitor>();
         services.AddSingleton<LibraryActions>();
+        services.AddSingleton<TrickplayGenerator>();
+        services.AddSingleton<TrickplayService>();
+        services.AddSingleton<GamepadService>();
         services.AddSingleton<SearchViewModel>();
 
         services.AddSingleton<ShellViewModel>();

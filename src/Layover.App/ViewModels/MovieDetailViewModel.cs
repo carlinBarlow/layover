@@ -13,8 +13,8 @@ namespace Layover.App.ViewModels;
 /// <summary>The movie page: backdrop, poster, details and actions.</summary>
 public partial class MovieDetailViewModel(ILibraryReader reader, IMetadataService metadata, IDialogService dialogs,
                                           IPlaybackLauncher player, IMediaInfoService mediaInfo, IPlaybackStateService playback,
-                                          LibraryActions actions, ILogger<MovieDetailViewModel> log)
-    : DetailPageViewModel(metadata, dialogs, log)
+                                          LibraryActions actions, IExtrasService extras, ILogger<MovieDetailViewModel> log)
+    : DetailPageViewModel(metadata, dialogs, extras, player, log)
 {
     [RelayCommand]
     private Task AddToFlightQueue() =>
@@ -87,6 +87,7 @@ public partial class MovieDetailViewModel(ILibraryReader reader, IMetadataServic
             TechInfo = new MediaTechInfo(Movie.VideoInfo, Movie.AudioInfo);
         else if (!Movie.IsUnavailable && !Movie.IsMissing)
             await LoadTechInfoAsync();
+        await LoadExtrasAsync(LibraryItemKind.Movie, available: !Movie.IsUnavailable && !Movie.IsMissing);
     }
 
     // First visit: read the streams from the file (about 50 ms locally) and keep them for next time
@@ -99,10 +100,10 @@ public partial class MovieDetailViewModel(ILibraryReader reader, IMetadataServic
     private bool CanPlay() => Movie is { IsUnavailable: false, IsMissing: false };
 
     [RelayCommand(CanExecute = nameof(CanPlay))]
-    private Task Play() => player.PlayAsync(MediaKind.Movie, ItemId);
+    private Task Play() => Player.PlayAsync(MediaKind.Movie, ItemId);
 
     [RelayCommand(CanExecute = nameof(CanPlay))]
-    private Task StartOver() => player.PlayAsync(MediaKind.Movie, ItemId, fromStart: true);
+    private Task StartOver() => Player.PlayAsync(MediaKind.Movie, ItemId, fromStart: true);
 
     /// <summary>Watched clears the resume point too, so the movie leaves Continue Watching.</summary>
     [RelayCommand]

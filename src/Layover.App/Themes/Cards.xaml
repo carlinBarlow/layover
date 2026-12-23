@@ -1,7 +1,8 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:controls="clr-namespace:Layover.App.Controls"
-                    xmlns:items="clr-namespace:Layover.App.ViewModels.Items">
+                    xmlns:items="clr-namespace:Layover.App.ViewModels.Items"
+                    xmlns:core="clr-namespace:Layover.Core;assembly=Layover.Core">
 
     <!-- ===== Card button: no chrome, lifts slightly on hover ===== -->
 
@@ -283,6 +284,27 @@
 
     <!-- A Flight Queue card: same face, a click plays, and the menu reorders or removes. Everything goes through
          the page's Actions, so Home and the Collections page share it. -->
+    <!-- ===== Extra: a trailer or featurette on a detail page. Click plays it. ===== -->
+    <DataTemplate x:Key="ExtraCardTemplate" DataType="{x:Type core:ExtraInfo}">
+        <Button Style="{StaticResource CardButton}" Width="240" Margin="8,0,8,16" AutomationProperties.Name="{Binding Title}"
+                ToolTip="{Binding Title}"
+                Command="{Binding DataContext.PlayExtraCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                CommandParameter="{Binding}">
+            <StackPanel>
+                <Border Height="135" CornerRadius="6" Style="{StaticResource CardPlaceholder}">
+                    <Grid>
+                        <TextBlock Text="&#xE8B2;" Style="{StaticResource IconText}" FontSize="28"
+                                   Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <ContentControl Style="{StaticResource HoverPlayBadge}"/>
+                    </Grid>
+                </Border>
+                <TextBlock Text="{Binding Title}" Margin="2,8,2,0" FontSize="14" TextTrimming="CharacterEllipsis"
+                           Foreground="{StaticResource TextPrimaryBrush}"/>
+                <TextBlock Text="{Binding Label}" Margin="2,2,2,0" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
+            </StackPanel>
+        </Button>
+    </DataTemplate>
+
     <DataTemplate x:Key="QueueCardTemplate" DataType="{x:Type items:WideItemViewModel}">
         <Button Style="{StaticResource CardButton}" Width="280" Margin="8,8,8,12"
                 AutomationProperties.Name="{Binding Title}"

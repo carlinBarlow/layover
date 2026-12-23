@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Reflection;
+using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
@@ -12,6 +13,8 @@ using Layover.Core;
 using Layover.Core.Models;
 using Layover.Core.Parsing;
 using Layover.Core.Services;
+using Layover.Infrastructure.Playback;
+using Layover.Infrastructure.Scanning;
 using Layover.Infrastructure.Settings;
 using Microsoft.Extensions.Logging;
 
@@ -44,6 +47,11 @@ public partial class SettingsViewModel : ObservableObject, INavigationAware
     private readonly IImageCache _images;
     private readonly ShellViewModel _shell;
     private readonly IDialogService _dialogs;
+    private readonly LibraryWatcher _watcher;
+    private readonly TrickplayService _trickplay;
+    private readonly TrickplayStore _trickplayStore;
+    private readonly GamepadService _gamepad;
+    private readonly IRenameService _renames;
     private readonly ILogger<SettingsViewModel> _log;
 
     [ObservableProperty]
@@ -51,8 +59,20 @@ public partial class SettingsViewModel : ObservableObject, INavigationAware
 
     public SettingsViewModel(ISettingsService settings, ILibraryFolderService folders, ILibraryScanner scanner,
                              IMetadataService metadata, IImageCache images, ShellViewModel shell,
-                             IDialogService dialogs, ILogger<SettingsViewModel> log)
+                             IDialogService dialogs, LibraryWatcher watcher, TrickplayService trickplay,
+                             TrickplayStore trickplayStore, GamepadService gamepad, IRenameService renames,
+                             ILogger<SettingsViewModel> log)
     {
+        _renames = renames;
+        _gamepad = gamepad;
+        WeakEventManager<GamepadService, EventArgs>.AddHandler(gamepad, nameof(GamepadService.ConnectionChanged),
+            (_, _) => OnPropertyChanged(nameof(GamepadStatus)));
+        _watcher = watcher;
+        _trickplay = trickplay;
+        _trickplayStore = trickplayStore;
+        // Weak, so this page (made afresh on each visit) isn't kept alive by the long lived service
+        WeakEventManager<TrickplayService, EventArgs>.AddHandler(trickplay, nameof(TrickplayService.StatusChanged),
+            (_, _) => Application.Current?.Dispatcher.BeginInvoke(() => _ = UpdatePreviewStatusAsync()));
         _settings = settings;
         _folders = folders;
         _scanner = scanner;
@@ -73,7 +93,10 @@ public partial class SettingsViewModel : ObservableObject, INavigationAware
         MetadataLanguage = MetadataLanguageOptions.First(o => o.Code == s.MetadataLanguage);
         HardwareDecoding = s.HardwareDecoding;
         AutoPlayNextEpisode = s.AutoPlayNextEpisode;
+        SeekPreviews = s.SeekPreviews;
         ScanOnStartup = s.ScanOnStartup;
+        WatchLibraryFolders = s.WatchLibraryFolders;
+        GamepadEnabled = s.GamepadEnabled;
         _ready = true;
 
         UpdateKeyStatus();
@@ -97,6 +120,7 @@ public partial class SettingsViewModel : ObservableObject, INavigationAware
     {
         await LoadFoldersAsync();
         await UpdateImageCacheSizeAsync();
+        await UpdatePreviewStatusAsync();
     }
 
     // ------------------------------------------------------------------ TMDB key
@@ -229,6 +253,32 @@ public partial class SettingsViewModel : ObservableObject, INavigationAware
         _ = SaveSettingsAsync();
     }
 
+    [ObservableProperty]
+    private bool _watchLibraryFolders;
+
+    partial void OnWatchLibraryFoldersChanged(bool value)
+    {
+        if (!_ready) return;
+        _settings.Current.WatchLibraryFolders = value;
+        _ = SaveSettingsAsync();
+        _ = _watcher.RefreshAsync();
+    }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(GamepadStatus))]
+    private bool _gamepadEnabled;
+
+    partial void OnGamepadEnabledChanged(bool value)
+    {
+        if (!_ready) return;
+        _settings.Current.GamepadEnabled = value;
+        _ = SaveSettingsAsync();
+    }
+
+    public string GamepadStatus => !GamepadEnabled ? "Off"
+        : _gamepad.IsConnected ? "Controller connected"
+        : "No controller found. Plug one in or pair it over Bluetooth and it will be picked up.";
+
     // ------------------------------------------------------------------ maintenance
 
     /// <summary>"42 MB of artwork".</summary>
@@ -239,6 +289,39 @@ public partial class SettingsViewModel : ObservableObject, INavigationAware
     {
         var bytes = await Task.Run(_images.SizeInBytes);
         ImageCacheSize = $"{DisplayText.FileSize(bytes)} of downloaded artwork";
+    }
+
+    /// <summary>The Rename helper: shows suggested names, and renames only the ticked files when asked.</summary>
+    [RelayCommand]
+    private async Task TidyFileNames()
+    {
+        if (_scanner.IsScanning)
+        {
+            _dialogs.ShowError("Tidy file names", "A library scan is running. Try again once it has finished.");
+            return;
+        }
+        var suggestions = await _renames.GetSuggestionsAsync();
+        if (suggestions.Count == 0)
+        {
+            WeakReferenceMessenger.Default.Send(new NoticeMessage("Every file already follows the naming guide"));
+            return;
+        }
+        if (_dialogs.ReviewRenames(suggestions) is not { Count: > 0 } chosen) return;
+        if (_scanner.IsScanning)
+        {
+            _dialogs.ShowError("Tidy file names", "A library scan started. Try again once it has finished.");
+            return;
+        }
+
+        var result = await _renames.ApplyAsync(chosen);
+        WeakReferenceMessenger.Default.Send(new LibraryChangedMessage());
+        if (result.Problems.Count > 0)
+        {
+            var shown = string.Join("\n", result.Problems.Take(8)) + (result.Problems.Count > 8 ? $"\nand {result.Problems.Count - 8} more" : "");
+            _dialogs.ShowError("Some files weren't renamed",
+                $"Renamed {result.Renamed} of {chosen.Count}. These were left as they were:\n\n{shown}");
+        }
+        else WeakReferenceMessenger.Default.Send(new NoticeMessage(result.Renamed == 1 ? "Renamed 1 file" : $"Renamed {result.Renamed} files"));
     }
 
     [RelayCommand]
@@ -262,6 +345,57 @@ public partial class SettingsViewModel : ObservableObject, INavigationAware
         if (await _shell.RefreshAllMetadataAsync(clearImagesFirst: true) is { } problem)
             _dialogs.ShowError("Can't clear the image cache", problem);
         await UpdateImageCacheSizeAsync();
+    }
+
+    // ------------------------------------------------------------------ seek bar previews
+
+    [ObservableProperty]
+    private bool _seekPreviews;
+
+    partial void OnSeekPreviewsChanged(bool value)
+    {
+        if (!_ready) return;
+        _settings.Current.SeekPreviews = value;
+        _ = SaveSettingsAsync();
+        _trickplay.Wake();
+        _ = UpdatePreviewStatusAsync();
+    }
+
+    /// <summary>"Ready for 31 of 40 titles · 85 MB · Waiting for the charger".</summary>
+    [ObservableProperty]
+    private string _previewStatus = "";
+
+    private async Task UpdatePreviewStatusAsync()
+    {
+        var bytes = await Task.Run(_trickplayStore.SizeInBytes);
+        PreviewStatus = PreviewStatusText(_trickplay.Status, bytes, SeekPreviews);
+    }
+
+    internal static string PreviewStatusText(TrickplayStatus status, long bytes, bool enabled)
+    {
+        var parts = new List<string?>();
+        if (status.Total > 0) parts.Add(status.Ready == status.Total ? $"Ready for all {ShellViewModel.Count(status.Total, "title")}"
+                                                                     : $"Ready for {status.Ready} of {ShellViewModel.Count(status.Total, "title")}");
+        if (bytes > 0) parts.Add(DisplayText.FileSize(bytes));
+        if (!enabled) parts.Add("Turned off");
+        else if (status.Working is { } file) parts.Add($"Making {file}");
+        else if (status.WaitingFor is { } reason) parts.Add(reason);
+        return parts.Count == 0 ? "Nothing made yet" : DisplayText.JoinParts([.. parts]);
+    }
+
+    [RelayCommand]
+    private async Task DeletePreviews()
+    {
+        if (!_dialogs.Confirm("Delete seek bar previews",
+                "Delete every seek bar preview? They're made again in the background while the setting is on.")) return;
+        try { await Task.Run(_trickplayStore.DeleteAll); }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Deleting seek previews failed");
+            _dialogs.ShowError("Couldn't delete them all", "Some previews are in use. Close the player and try again.");
+        }
+        _trickplay.Wake();
+        await UpdatePreviewStatusAsync();
     }
 
     [RelayCommand]

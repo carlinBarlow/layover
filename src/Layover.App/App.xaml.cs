@@ -1,6 +1,8 @@
 ﻿using System.Diagnostics;
 using System.IO;   // WPF projects leave System.IO out of implicit usings
 using System.Windows;
+using CommunityToolkit.Mvvm.Messaging;
+using Layover.App.Messages;
 using Layover.App.Services;
 using Layover.App.ViewModels;
 using Layover.App.Views;
@@ -8,6 +10,7 @@ using Layover.Core;
 using Layover.Core.Services;
 using Layover.Infrastructure;
 using Layover.Infrastructure.Data;
+using Layover.Infrastructure.Scanning;
 using LibVLCSharp.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -87,6 +90,16 @@ public partial class App : Application
             Log.Information("Home shown {Ms} ms after launch", SinceLaunch());
 
             _host.Services.GetRequiredService<DriveMonitor>().Start();
+
+            // Watch the connected libraries; after any change (a drive, a folder added in Settings, a scan) the
+            // watched set is matched up again, which costs one small query when nothing changed
+            var watcher = _host.Services.GetRequiredService<LibraryWatcher>();
+            _ = watcher.RefreshAsync();
+            WeakReferenceMessenger.Default.Register<LibraryWatcher, LibraryChangedMessage>(watcher, static (w, _) => w.RefreshAsync());
+
+            // Seek bar previews, made in the background while plugged in and idle
+            _host.Services.GetRequiredService<TrickplayService>().Start();
+            _host.Services.GetRequiredService<GamepadService>().Start();
 #if DEBUG
             FrameRateLog.StartIfRequested();
 #endif

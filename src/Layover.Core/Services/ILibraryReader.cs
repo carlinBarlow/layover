@@ -35,6 +35,9 @@ public interface ILibraryReader
 
     /// <summary>Every movie, show and episode title, for global search (<see cref="LibrarySearch"/>).</summary>
     Task<IReadOnlyList<SearchEntry>> GetSearchEntriesAsync(CancellationToken ct = default);
+
+    /// <summary>Every file in the library (not missing), for background work such as seek bar previews.</summary>
+    Task<IReadOnlyList<MediaFileInfo>> GetMediaFilesAsync(CancellationToken ct = default);
 }
 
 /// <param name="MinutesLeft">Time left across the queue: runtimes minus progress. Items with no known runtime count as 0.</param>
@@ -55,8 +58,14 @@ public record SearchEntry(LibraryItemKind Kind, int Id, string Title, string? Co
 /// <param name="Title">The movie title, or the show title for an episode.</param>
 /// <param name="Subtitle">"S01E02 · Pilot" for an episode; null for a movie.</param>
 /// <param name="IntroStartMs">The show's Skip Intro setting, for episodes; null when not set.</param>
+/// <param name="IsAvailable">False when its drive is unplugged.</param>
+/// <param name="InFlightQueue">Queued for a trip, so worth doing first.</param>
+public record MediaFileInfo(MediaKind Kind, int Id, string FilePath, long FileSize, DateTime FileModifiedUtc,
+                            DateTime DateAddedUtc, bool IsAvailable, bool InFlightQueue);
+
+/// <param name="IsExtra">A trailer or featurette: played without saving progress or marking anything watched.</param>
 public record PlayableInfo(MediaKind Kind, int Id, string FilePath, string Title, string? Subtitle, bool IsUnavailable,
-                           long? IntroStartMs = null, long? IntroEndMs = null);
+                           long? IntroStartMs = null, long? IntroEndMs = null, bool IsExtra = false);
 
 /// <summary>The "Up next" card at the end of an episode.</summary>
 /// <param name="Heading">"S01E05 · Episode title".</param>

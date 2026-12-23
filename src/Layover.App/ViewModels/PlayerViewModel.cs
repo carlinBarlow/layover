@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;   // WPF projects leave System.IO out of implicit usings
 using System.Windows;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -11,6 +12,7 @@ using Layover.Core;
 using Layover.Core.Models;
 using Layover.Core.Parsing;
 using Layover.Core.Services;
+using Layover.Infrastructure.Playback;
 using LibVLCSharp.Shared;
 using Microsoft.Extensions.Logging;
 using MediaPlayer = LibVLCSharp.Shared.MediaPlayer;
@@ -31,6 +33,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     private readonly ISettingsService _settings;
     private readonly ILibraryReader _reader;
     private readonly IPlaybackPreparer _preparer;
+    private readonly TrickplayStore _previews;
     private readonly ILogger<PlayerViewModel> _log;
     private readonly Dispatcher _ui = Application.Current.Dispatcher;
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromSeconds(5) };
@@ -63,8 +66,9 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     private sealed record PendingSubtitle(SubtitleFileInfo File, bool SelectWhenLoaded);
 
     public PlayerViewModel(Lazy<LibVLC> libVlc, IPlaybackStateService state, ISettingsService settings, ILibraryReader reader,
-                           IPlaybackPreparer preparer, ILogger<PlayerViewModel> log)
+                           IPlaybackPreparer preparer, TrickplayStore previews, ILogger<PlayerViewModel> log)
     {
+        _previews = previews;
         _libVlc = libVlc.Value;
         _state = state;
         _settings = settings;
@@ -153,6 +157,10 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(FullscreenGlyph))]
     private bool _isFullscreen;
 
+    /// <summary>The small always on top window; the window sets it.</summary>
+    [ObservableProperty]
+    private bool _isMini;
+
     [ObservableProperty]
     private string? _errorMessage;
 
@@ -177,6 +185,14 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     /// <summary>Within the intro: show the Skip Intro button.</summary>
     [ObservableProperty]
     private bool _showSkipIntro;
+
+    /// <summary>The file's chapters, once playback has started; empty when it has fewer than two.</summary>
+    [ObservableProperty]
+    private IReadOnlyList<ChapterMark> _chapterList = [];
+
+    /// <summary>The seek bar previews for this file, when they've been made (and the file hasn't changed since).</summary>
+    public TrickplayManifest? Previews { get; private set; }
+    private readonly Dictionary<int, BitmapSource?> _previewSheets = [];
 
     public bool HasNextEpisode => NextEpisode is not null;
     public string? NextEpisodeTooltip => NextEpisode is { } n ? $"Next episode: {n.Heading} (N)" : null;
@@ -230,6 +246,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
 
         StopUpNext();
         NextEpisode = null;
+        ChapterList = [];
+        LoadPreviews(request.Item);
         ShowSkipIntro = false;
         ErrorMessage = null;
         IsPaused = false;
@@ -255,7 +273,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         _saveTimer.Start();
         _log.LogInformation("Playing {Kind} {Id} from {Start}", _item.Kind, _item.Id, DisplayText.Clock(_startMs));
 
-        if (_item.Kind == MediaKind.Episode) _ = LookUpNextEpisodeAsync(_item.Id);
+        if (_item is { Kind: MediaKind.Episode, IsExtra: false }) _ = LookUpNextEpisodeAsync(_item.Id);
     }
 
     private async Task LookUpNextEpisodeAsync(int episodeId)
@@ -291,7 +309,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     private async Task SaveItemAsync()
     {
         await SaveProgressAsync();
-        if (_item is null || !_hasPlayed || _ended) return;
+        if (_item is null or { IsExtra: true } || !_hasPlayed || _ended) return;
 
         // Only what the user picked is remembered. Tracks chosen from the preferences aren't saved, so
         // changing a preference in Settings still applies to things already started.
@@ -336,7 +354,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         foreach (var file in _subtitleFiles) _subtitleQueue.Enqueue(new PendingSubtitle(file, SelectWhenLoaded: false));
         LoadNextSubtitle();
         QueueTrackRefresh();
-        FindIntro();
+        ReadChapters();
     }
 
     private void OnPaused()
@@ -354,7 +372,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         IsPlaying = false;
         ShowSkipIntro = false;
         _saveTimer.Stop();
-        if (_item is not null)
+        if (_item is { IsExtra: false })
         {
             try { await _state.SetWatchedAsync(_item.Kind, _item.Id, true); }
             catch (Exception ex) { _log.LogWarning(ex, "Marking {Kind} {Id} watched failed", _item.Kind, _item.Id); }
@@ -441,6 +459,56 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         }
     }
 
+    // ------------------------------------------------------------------ seek bar previews
+
+    private void LoadPreviews(PlayableInfo item)
+    {
+        _previewSheets.Clear();
+        Previews = null;
+        if (item.IsExtra) return;
+        try
+        {
+            var file = new FileInfo(item.FilePath);
+            if (_previews.Load(item.Kind, item.Id) is { } manifest && file.Exists && manifest.Matches(file.Length, file.LastWriteTimeUtc))
+                Previews = manifest;
+        }
+        catch (Exception ex) { _log.LogDebug(ex, "No seek previews for {Path}", item.FilePath); }
+    }
+
+    /// <summary>The preview frame nearest before a position, or null when there are no previews.</summary>
+    public BitmapSource? PreviewAt(long positionMs)
+    {
+        if (_item is null || Previews is not { } m || Trickplay.TileAt(m, positionMs) is not { } tile) return null;
+        if (!_previewSheets.TryGetValue(tile.Sheet, out var sheet))
+        {
+            sheet = LoadSheet(_previews.SheetPath(_item.Kind, _item.Id, tile.Sheet));
+            _previewSheets[tile.Sheet] = sheet;
+        }
+        if (sheet is null || tile.X + tile.Width > sheet.PixelWidth || tile.Y + tile.Height > sheet.PixelHeight) return null;
+        var crop = new CroppedBitmap(sheet, new Int32Rect(tile.X, tile.Y, tile.Width, tile.Height));
+        crop.Freeze();
+        return crop;
+    }
+
+    private BitmapSource? LoadSheet(string path)
+    {
+        try
+        {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;   // read it all now, so the file isn't held open
+            image.UriSource = new Uri(path);
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug(ex, "Couldn't read seek preview sheet {Path}", path);
+            return null;
+        }
+    }
+
     // ------------------------------------------------------------------ skip intro
 
     partial void OnTimeMsChanged(long value) =>
@@ -448,16 +516,24 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
 
     partial void OnLengthMsChanged(long value)
     {
-        if (value > 0 && _hasPlayed) FindIntro();
+        if (value > 0 && _hasPlayed) ReadChapters();
     }
 
-    /// <summary>The show's own intro times, else an intro chapter in the file. Episodes only.</summary>
-    private void FindIntro()
+    /// <summary>Chapters for the seek bar, then the intro from them (or from the show's own times).</summary>
+    private void ReadChapters()
     {
-        if (_item is not { Kind: MediaKind.Episode } item) return;
         var chapters = MediaPlayer.FullChapterDescriptions()
             .Select(c => new ChapterMark(c.Name, c.TimeOffset, c.Duration))
             .ToList();
+        IReadOnlyList<ChapterMark> ordered = chapters.Count < 2 ? [] : chapters.OrderBy(c => c.StartMs).ToList();
+        if (!ordered.SequenceEqual(ChapterList)) ChapterList = ordered;
+        FindIntro(chapters);
+    }
+
+    /// <summary>The show's own intro times, else an intro chapter in the file. Episodes only.</summary>
+    private void FindIntro(IReadOnlyList<ChapterMark> chapters)
+    {
+        if (_item is not { Kind: MediaKind.Episode, IsExtra: false } item) return;
         var intro = IntroFinder.Find(item.IntroStartMs, item.IntroEndMs, chapters, LengthMs);
         if (intro != _intro)
         {
@@ -487,7 +563,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     private async Task SaveProgressAsync()
     {
         // Before the first Playing event the player reports 0, which would wipe a resume point
-        if (_item is null || !_hasPlayed || _ended || LengthMs <= 0) return;
+        if (_item is null or { IsExtra: true } || !_hasPlayed || _ended || LengthMs <= 0) return;
         var position = MediaPlayer.Time;
         if (position < 0) return;
         try { await _state.SaveProgressAsync(_item.Kind, _item.Id, position, LengthMs); }
@@ -524,6 +600,20 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         ms = Math.Clamp(ms, 0, Math.Max(0, LengthMs - 1000));
         MediaPlayer.Time = ms;
         TimeMs = ms;   // show it straight away; the player confirms a moment later
+    }
+
+    /// <summary>Page Down / Page Up: the next chapter, or this one's start (the one before, just after a start).</summary>
+    public void JumpChapter(int direction)
+    {
+        if (LengthMs <= 0 || ChapterList.Count < 2) return;
+        var target = direction > 0 ? Chapters.Next(ChapterList, TimeMs) : Chapters.Previous(ChapterList, TimeMs);
+        if (target is not { } ms)
+        {
+            ToastRequested?.Invoke("Last chapter");
+            return;
+        }
+        SeekTo(ms);
+        if (Chapters.NameAt(ChapterList, ms) is { } name) ToastRequested?.Invoke(name);
     }
 
     [RelayCommand]

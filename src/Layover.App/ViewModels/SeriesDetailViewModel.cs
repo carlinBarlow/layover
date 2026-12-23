@@ -16,8 +16,8 @@ public sealed record SeriesPageRequest(int SeriesId, int SeasonNumber);
 /// <summary>The show page: header like the movie page, season chips, and the selected season's episodes.</summary>
 public partial class SeriesDetailViewModel(ILibraryReader reader, IMetadataService metadata, IDialogService dialogs,
                                            IPlaybackLauncher player, IPlaybackStateService playback,
-                                           LibraryActions actions, ILogger<SeriesDetailViewModel> log)
-    : DetailPageViewModel(metadata, dialogs, log)
+                                           LibraryActions actions, IExtrasService extras, ILogger<SeriesDetailViewModel> log)
+    : DetailPageViewModel(metadata, dialogs, extras, player, log)
 {
     /// <summary>For the episode rows' right click menu (Add to Flight Queue).</summary>
     public LibraryActions Actions => actions;
@@ -44,7 +44,7 @@ public partial class SeriesDetailViewModel(ILibraryReader reader, IMetadataServi
     /// <summary>Plays the episode, resuming where it was left off.</summary>
     [RelayCommand]
     private Task PlayEpisode(EpisodeItemViewModel? episode) =>
-        episode is null ? Task.CompletedTask : player.PlayAsync(MediaKind.Episode, episode.Info.Id);
+        episode is null ? Task.CompletedTask : Player.PlayAsync(MediaKind.Episode, episode.Info.Id);
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(PlayNextCommand))]
@@ -74,7 +74,7 @@ public partial class SeriesDetailViewModel(ILibraryReader reader, IMetadataServi
     private bool HasNext() => Next is not null;
 
     [RelayCommand(CanExecute = nameof(HasNext))]
-    private Task PlayNext() => Next is { } n ? player.PlayAsync(MediaKind.Episode, n.Episode.Id) : Task.CompletedTask;
+    private Task PlayNext() => Next is { } n ? Player.PlayAsync(MediaKind.Episode, n.Episode.Id) : Task.CompletedTask;
 
     private static string Code(EpisodeInfo e) => DisplayText.EpisodeCode(e.SeasonNumber, e.EpisodeNumber, e.EpisodeNumberEnd);
 
@@ -163,5 +163,6 @@ public partial class SeriesDetailViewModel(ILibraryReader reader, IMetadataServi
         Series = await reader.GetSeriesAsync(ItemId);
         IsGone = Series is null;
         SelectedSeason = Seasons.FirstOrDefault(s => s.SeasonNumber == keepSeason) ?? Seasons.FirstOrDefault();
+        if (Series is not null) await LoadExtrasAsync(LibraryItemKind.Series, available: !Series.IsUnavailable);
     }
 }

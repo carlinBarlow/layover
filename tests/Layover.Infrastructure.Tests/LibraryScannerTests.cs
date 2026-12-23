@@ -59,6 +59,9 @@ public sealed class LibraryScannerTests : IAsyncLifetime
             @"Movies\Movie (2010)\movie-sample.mkv",                 // small sample file
             @"Movies\Movie (2010)\Extras\Making Of.mkv",             // extras folder
             @"Movies\Movie (2010)\Featurettes\Interview.mp4",
+            @"Movies\Movie (2010)\Trailers\Teaser.mp4",
+            @"Movies\Movie (2010)\Movie (2010)-trailer.mkv",          // suffixed extra next to the movie
+            @"Movies\Movie (2010)\Movie (2010) - behindthescenes.mkv",
             @"Movies\Movie (2010)\Movie (2010).en.srt",
             @"Movies\Movie (2010)\poster.jpg",
             @"Movies\Movie (2010)\notes.txt",

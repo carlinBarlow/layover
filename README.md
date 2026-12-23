@@ -6,19 +6,22 @@ Layover turns folders of downloaded video into a browsable poster library, in th
 
 ## Features
 
-- Library: Movies and TV Shows as poster grids with search, filters (genre, decade, watched or not) and sorting (title, recently added, year, rating, last watched). Libraries can live on any drive, including external ones.
+- Library: Movies and TV Shows as poster grids with search, filters (genre, decade, watched or not) and sorting (title, recently added, year, rating, last watched). Libraries can live on any drive, including external ones, and update by themselves a few seconds after files are added, renamed or removed.
 - Search everything: Ctrl+K opens a search across movies, shows and episode titles that ignores accents and punctuation. Picking an episode opens its show at the right season.
 - Flight Queue: Line up movies and episodes for a trip, from any right click menu or a whole season at a time. Its total running time shows on the Collections page, and anything you finish drops off by itself.
 - Collections: Group movies and shows your own way, such as a director, a franchise or things for the kids.
 - Home: Continue Watching, Flight Queue, Next Up (the next episode of each show you're watching), Recently Added Movies and Recently Added Episodes rows.
-- Detail pages: Backdrop, poster, description, genres, rating, and the file's resolution and codecs. Show pages list every season and episode.
+- Detail pages: Backdrop, poster, description, genres, rating, and the file's resolution and codecs. Show pages list every season and episode. Trailers, featurettes, interviews and deleted scenes found next to a title appear in an Extras row and play from there.
 - Offline metadata: Posters, backdrops, descriptions and episode details come from TMDB while online and are cached on disk. Local `poster.jpg`, `folder.jpg` and `fanart.jpg` files are used when present. A Fix Match dialog corrects wrong matches by hand.
-- Player: Full screen playback with auto hiding controls, keyboard shortcuts, track menus, subtitle timing adjustment and an "ends at" clock.
+- Player: Full screen playback with auto hiding controls, keyboard shortcuts, track menus, subtitle timing adjustment and an "ends at" clock. Chapters show as marks on the seek bar, and hovering the bar shows a preview frame. Previews are made in the background, only while the laptop is plugged in and nothing is playing.
+- Mini player: Press I to shrink the player into a small window that stays on top in a corner of the screen, so you can keep browsing. Drag it anywhere and resize it from its edges; it reopens where you left it.
+- Game controller: An Xbox style controller works throughout. Browse with the D-pad or stick, open with A, go back with B, and control playback without reaching for the keyboard.
 - Watch progress: Resume where you stopped, Start over, watched toggles, and a Next episode button on show pages. A title counts as watched at 90 percent.
 - Binge friendly: When an episode ends, an Up next card counts down from 10 and plays the next one in the same full screen window (this can be turned off in Settings). A Skip Intro button appears during intros, found from chapter markers or from intro times you set once per show.
 - Subtitles and audio: External `.srt`, `.ass`, `.ssa`, `.vtt` and `.sub`/`.idx` files are found automatically. Preferred audio and subtitle languages are applied on their own, forced subtitles come on for foreign language scenes, and the tracks you pick are remembered for each title.
 - Missing drives: Titles on an unplugged drive are marked "Drive not connected" instead of being removed, and the library is rescanned when the drive returns. Watch history is never lost.
-- Read only: Layover never writes to your media folders.
+- Tidy file names: Settings can suggest names that follow the naming guide for messy files, such as `Heat.1995.1080p.BluRay.mkv` to `Heat (1995)\Heat (1995).mkv`. You review every change and choose which to apply. Subtitles and extras named after a file are renamed with it, and watch history stays.
+- Read only by default: Layover never writes to your media folders unless you use Tidy file names.
 
 ## Requirements
 
@@ -68,25 +71,54 @@ The year is how Layover tells apart titles with the same name. If a title still 
 
 Messy names dropped loose into a library also work. Release tags such as `1080p`, `WEB` or `x264` are ignored, so `Blade.Runner.2049.2017.1080p.mkv` is read as Blade Runner 2049 (2017).
 
-Supported video files: `.mkv`, `.mp4`, `.m4v`, `.avi`, `.mov`, `.wmv`, `.webm`, `.ts`, `.m2ts`, `.mpg`, `.mpeg` and `.flv`. Folders named `Extras`, `Featurettes`, `Behind the Scenes`, `Deleted Scenes`, `Trailers` or `Sample` are skipped.
+Supported video files: `.mkv`, `.mp4`, `.m4v`, `.avi`, `.mov`, `.wmv`, `.webm`, `.ts`, `.m2ts`, `.mpg`, `.mpeg` and `.flv`. Folders named `Sample` are skipped.
+
+Extras go in folders named `Extras`, `Featurettes`, `Behind the Scenes`, `Deleted Scenes`, `Interviews` or `Trailers` inside a movie's folder, a show's folder or a season folder, or sit next to a movie with a suffix such as `Inception (2010)-trailer.mkv`. They show in the title's Extras row instead of as titles of their own.
+
+```
+Movies\
+  Inception (2010)\
+    Inception (2010).mkv
+    Inception (2010)-trailer.mkv
+    Featurettes\
+      Dreams within dreams.mkv
+```
 
 ## Keyboard shortcuts
 
 | Key | Action |
 |---|---|
 | Ctrl+K | Search the library (in the main window) |
+| Arrow keys | Move between posters, rows and the menu (in the main window) |
 | Space or K | Play or pause |
 | Left / Right | Back or forward 10 seconds |
 | J / L | Back or forward 30 seconds |
 | Up / Down | Volume up or down |
 | M | Mute |
 | F | Toggle full screen |
+| I | Mini player, or back to the full player |
+| Page Up / Page Down | Previous or next chapter |
 | S | Next subtitle track |
 | A | Next audio track |
 | G / H | Subtitles 100 ms earlier or later |
 | N | Next episode |
 | Enter | Skip Intro while the button shows, or Play now on the Up next card |
 | Esc | Stop the Up next countdown, close a menu, leave full screen, or close the player |
+
+## Game controller
+
+Any Xbox style controller works, wired or over Bluetooth, and is picked up when it connects. It can be turned off in Settings.
+
+| Button | In the library | In the player |
+|---|---|---|
+| D-pad or left stick | Move between posters, rows and the menu | Left and right skip 10 seconds, up and down set the volume |
+| A | Open or press | Play or pause, or Skip Intro while the button shows |
+| B | Back | Close the player |
+| Start (Menu) | The selected title's menu | Toggle full screen |
+| Back (View) | Return to the player from the mini player | Mini player |
+| LB / RB | | Previous or next chapter, or 30 seconds when there are no chapters |
+| LT / RT | | Back or forward 30 seconds |
+| X / Y | | Next audio track / next subtitle track |
 
 ## Where your data lives
 
@@ -97,6 +129,7 @@ Everything Layover stores is in `%LOCALAPPDATA%\Layover`:
 | `library.db` | The library and watch progress (SQLite) |
 | `settings.json` | Settings, including a saved TMDB key |
 | `images\` | Downloaded artwork |
+| `trickplay\` | Seek bar preview frames (can be deleted from Settings) |
 | `logs\` | Daily log files |
 
 Settings has buttons to open the logs and data folders. Uninstalling keeps this folder by default, so a reinstall picks up where you left off. The uninstaller asks whether to delete it.
@@ -142,8 +175,8 @@ The script runs the tests, publishes a self contained ReadyToRun build into `pub
 ```
 src\
   Layover.Core\             Models, filename parser, service interfaces and pure rules. No UI, database or network.
-  Layover.Infrastructure\   SQLite and EF Core, the library scanner, TMDB client, image cache, settings file.
-  Layover.App\              The WPF app: views, view models, the player, themes.
+  Layover.Infrastructure\   SQLite and EF Core, the library scanner and folder watcher, TMDB client, image cache, settings file, renaming.
+  Layover.App\              The WPF app: views, view models, the player, seek previews, controller input, themes.
 tests\
   Layover.Core.Tests\
   Layover.Infrastructure.Tests\

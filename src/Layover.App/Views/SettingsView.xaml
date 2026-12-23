@@ -154,6 +154,24 @@
                         <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" Margin="24,0,0,0" VerticalAlignment="Center"
                                   IsChecked="{Binding AutoPlayNextEpisode}" AutomationProperties.Name="Play the next episode automatically"/>
                     </Grid>
+
+                    <Grid Margin="0,20,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Seek bar previews" Style="{StaticResource BodyText}"/>
+                            <TextBlock Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                       Text="Shows a frame above the seek bar as you hover. Made in the background, only while plugged in and nothing is playing."/>
+                            <TextBlock Text="{Binding PreviewStatus}" Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Delete previews" Style="{StaticResource GhostButton}" Margin="24,0,0,0"
+                                VerticalAlignment="Center" Command="{Binding DeletePreviewsCommand}" AutomationProperties.Name="Delete previews"/>
+                        <CheckBox Grid.Column="2" Style="{StaticResource ToggleSwitch}" Margin="24,0,0,0" VerticalAlignment="Center"
+                                  IsChecked="{Binding SeekPreviews}" AutomationProperties.Name="Seek bar previews"/>
+                    </Grid>
                 </StackPanel>
             </Border>
 
@@ -231,19 +249,48 @@
             <!-- General -->
             <TextBlock Text="General" Style="{StaticResource SectionTitle}" Margin="0,16,0,12"/>
             <Border Style="{StaticResource Card}">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="Scan libraries on startup" Style="{StaticResource BodyText}"/>
-                        <TextBlock Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap"
-                                   Text="Looks for new and removed files each time Layover opens. A drive plugged in later is scanned when it appears."/>
-                    </StackPanel>
-                    <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" Margin="24,0,0,0" VerticalAlignment="Center"
-                              IsChecked="{Binding ScanOnStartup}" AutomationProperties.Name="Scan libraries on startup"/>
-                </Grid>
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Scan libraries on startup" Style="{StaticResource BodyText}"/>
+                            <TextBlock Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                       Text="Looks for new and removed files each time Layover opens. A drive plugged in later is scanned when it appears."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" Margin="24,0,0,0" VerticalAlignment="Center"
+                                  IsChecked="{Binding ScanOnStartup}" AutomationProperties.Name="Scan libraries on startup"/>
+                    </Grid>
+                    <Grid Margin="0,20,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Watch libraries for changes" Style="{StaticResource BodyText}"/>
+                            <TextBlock Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                       Text="Scans by itself a few seconds after files are added, removed or renamed in a connected library, once copying has finished."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" Margin="24,0,0,0" VerticalAlignment="Center"
+                                  IsChecked="{Binding WatchLibraryFolders}" AutomationProperties.Name="Watch libraries for changes"/>
+                    </Grid>
+                    <Grid Margin="0,20,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Game controller" Style="{StaticResource BodyText}"/>
+                            <TextBlock Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                       Text="Browse and watch with an Xbox style controller. A opens and plays or pauses, B goes back, the D-pad moves and skips, the bumpers change chapter."/>
+                            <TextBlock Text="{Binding GamepadStatus}" Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" Margin="24,0,0,0" VerticalAlignment="Center"
+                                  IsChecked="{Binding GamepadEnabled}" AutomationProperties.Name="Game controller"/>
+                    </Grid>
+                </StackPanel>
             </Border>
 
             <!-- Maintenance -->
@@ -262,6 +309,21 @@
                         </StackPanel>
                         <Button Grid.Column="1" Content="Refresh" Style="{StaticResource GhostButton}" Margin="24,0,0,0"
                                 Command="{Binding RefreshAllMetadataCommand}" AutomationProperties.Name="Refresh all details"/>
+                    </Grid>
+
+                    <Grid Margin="0,20,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Tidy file names" Style="{StaticResource BodyText}"/>
+                            <TextBlock Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                       Text="Suggests names that follow the naming guide for messy files, such as &quot;Heat (1995)&quot;. You choose which to rename; nothing changes until you do."/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Review names" Style="{StaticResource GhostButton}" Margin="24,0,0,0"
+                                VerticalAlignment="Center"
+                                Command="{Binding TidyFileNamesCommand}" AutomationProperties.Name="Tidy file names"/>
                     </Grid>
 
                     <Grid Margin="0,20,0,0">

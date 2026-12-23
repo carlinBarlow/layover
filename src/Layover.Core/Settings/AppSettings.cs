@@ -20,8 +20,14 @@ public class AppSettings
     /// <summary>At the end of an episode, count down from 10 and play the next one.</summary>
     public bool AutoPlayNextEpisode { get; set; } = true;
 
+    /// <summary>Make seek bar previews in the background (only while plugged in and nothing is playing).</summary>
+    public bool SeekPreviews { get; set; } = true;
+
     // General
     public bool ScanOnStartup { get; set; } = true;
+
+    /// <summary>Scan by itself when files are added to, removed from or renamed in a connected library.</summary>
+    public bool WatchLibraryFolders { get; set; } = true;
 
     // Main window, in WPF units. Left and Top stay null until the window has been closed once.
     public double WindowWidth { get; set; } = 1400;
@@ -29,4 +35,13 @@ public class AppSettings
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
     public bool WindowMaximized { get; set; }
+
+    /// <summary>Browse and control playback with an Xbox style controller.</summary>
+    public bool GamepadEnabled { get; set; } = true;
+
+    /// <summary>Where the mini player was last time; null until it has been used.</summary>
+    public double? MiniPlayerLeft { get; set; }
+    public double? MiniPlayerTop { get; set; }
+    public double MiniPlayerWidth { get; set; } = MiniPlayer.DefaultWidth;
+    public double MiniPlayerHeight { get; set; } = MiniPlayer.DefaultHeight;
 }

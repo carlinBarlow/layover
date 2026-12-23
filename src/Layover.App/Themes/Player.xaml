@@ -38,6 +38,9 @@
         </Style.Triggers>
     </Style>
 
+    <!-- Chapter notches in the seek bar: the dark of the bottom shade, so they read as gaps -->
+    <SolidColorBrush x:Key="ChapterGapBrush" Color="#E60B0D12"/>
+
     <!-- ===== Slider for seeking and volume: a thin bar, accent up to the thumb, a dot on hover ===== -->
 
     <Style x:Key="PlayerSliderPart" TargetType="RepeatButton">

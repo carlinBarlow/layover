@@ -402,6 +402,25 @@ public sealed class LibraryReaderTests : IAsyncLifetime
         Assert.Equal(((await Ids<Series>())[0], 2), (heist.SeriesId, heist.SeasonNumber));
     }
 
+    [Fact]
+    public async Task Media_files_list_everything_with_availability_and_queue_flags()
+    {
+        await AddMovies(@"Alpha (2001)\Alpha (2001).mkv", @"Beta (2002)\Beta (2002).mkv");
+        await AddShows(@"Show (2020)\Season 01\Show S01E01.mkv");
+        var (alpha, episode) = (await IdOf<Movie>("Alpha"), (await Ids<Episode>())[0]);
+        await new CollectionService(_db).AddToFlightQueueAsync(LibraryItemKind.Episode, [episode]);
+        _disk.Delete("Movies");
+        await _scanner.ScanAsync();   // the Movies library is now unplugged
+
+        var files = (await _reader.GetMediaFilesAsync()).ToDictionary(f => (f.Kind, f.Id));
+
+        Assert.Equal(3, files.Count);
+        Assert.False(files[(MediaKind.Movie, alpha)].IsAvailable);
+        Assert.True(files[(MediaKind.Episode, episode)] is { IsAvailable: true, InFlightQueue: true });
+        Assert.EndsWith("Show S01E01.mkv", files[(MediaKind.Episode, episode)].FilePath);
+        Assert.Equal(3, files[(MediaKind.Episode, episode)].FileSize);
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private async Task<int> EpisodeId(string show, int season, int episode)

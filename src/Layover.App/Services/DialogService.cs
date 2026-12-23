@@ -1,6 +1,7 @@
 using System.Windows;
 using Layover.App.ViewModels;
 using Layover.App.Views.Dialogs;
+using Layover.Core;
 using Layover.Core.Models;
 using Layover.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,6 +31,9 @@ public interface IDialogService
 
     /// <summary>Asks for one line of text. Null when cancelled; never empty otherwise.</summary>
     string? PromptText(string title, string heading, string initial, string okText);
+
+    /// <summary>Shows the Rename helper's suggestions. The ticked ones, or null when cancelled.</summary>
+    IReadOnlyList<RenameSuggestion>? ReviewRenames(IReadOnlyList<RenameSuggestion> suggestions);
 }
 
 public sealed class DialogService(IServiceProvider services) : IDialogService
@@ -76,6 +80,12 @@ public sealed class DialogService(IServiceProvider services) : IDialogService
     public string? PromptText(string title, string heading, string initial, string okText)
     {
         var dialog = new TextPromptDialog(title, heading, initial, okText) { Owner = Owner };
+        return dialog.ShowDialog() == true ? dialog.Result : null;
+    }
+
+    public IReadOnlyList<RenameSuggestion>? ReviewRenames(IReadOnlyList<RenameSuggestion> suggestions)
+    {
+        var dialog = new RenameDialog(suggestions) { Owner = Owner };
         return dialog.ShowDialog() == true ? dialog.Result : null;
     }
 }
