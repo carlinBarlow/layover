@@ -47,6 +47,10 @@ public record AddOutcome(AddResult Result, string Message)
     public bool Ok => Result is AddResult.Added or AddResult.AlreadyRequested;
 }
 
+/// <param name="Cancelled">False when there was nothing to cancel (it wasn't in Radarr or Sonarr).</param>
+/// <param name="DownloadsStopped">Queue items removed from the download client.</param>
+public record CancelOutcome(bool Cancelled, int DownloadsStopped);
+
 /// <param name="Progress">0 to 1, for <see cref="RequestState.Downloading"/>.</param>
 /// <param name="Detail">Extra words for the user ("4 of 10 episodes", "Waiting for a release").</param>
 public record DownloadStatus(RequestState State, double Progress = 0, string? Detail = null)

@@ -60,6 +60,14 @@
                                     <TextBlock Text="{Binding StateText}"/>
                                 </StackPanel>
                             </Button>
+                            <Button Style="{StaticResource GhostButton}" Command="{Binding CancelRequestCommand}" Padding="20,10" Margin="0,0,12,8"
+                                    AutomationProperties.Name="Cancel request"
+                                    Visibility="{Binding CanCancel, Converter={StaticResource BoolToVisibility}}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE711;" Style="{StaticResource IconText}" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <TextBlock Text="Cancel request"/>
+                                </StackPanel>
+                            </Button>
                             <ComboBox ItemsSource="{Binding SeasonChoices}" SelectedItem="{Binding SelectedSeasonChoice}" MinWidth="180"
                                       VerticalAlignment="Center" Margin="0,0,12,8" AutomationProperties.Name="Seasons to download"
                                       Visibility="{Binding ShowSeasonChoice, Converter={StaticResource BoolToVisibility}}"/>

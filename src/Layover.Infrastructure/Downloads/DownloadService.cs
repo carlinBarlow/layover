@@ -197,6 +197,49 @@ public sealed class DownloadService(ISettingsService settings, ILibraryFolderSer
         return (profile.Id, root.Path);
     }
 
+    // ------------------------------------------------------------------ cancel
+
+    public async Task<CancelOutcome> CancelMovieAsync(int tmdbId, CancellationToken ct = default)
+    {
+        if (!IsConfigured(ArrApp.Radarr)) return new(false, 0);
+        var client = Client(ArrApp.Radarr);
+        if ((await client.GetAsync($"movie?tmdbId={tmdbId}", ct) as JsonArray)?.FirstOrDefault() is not { } movie
+            || Int(movie, "id") is not { } id)
+            return new(false, 0);
+
+        var stopped = await StopDownloadsAsync(client, $"queue/details?movieId={id}", ct);
+        await client.DeleteAsync($"movie/{id}?deleteFiles=false&addImportExclusion=false", ct);
+        log.LogInformation("Cancelled the Radarr request for TMDB movie {TmdbId} ({Stopped} download(s) stopped)", tmdbId, stopped);
+        return new(true, stopped);
+    }
+
+    public async Task<CancelOutcome> CancelSeriesAsync(int tvdbId, CancellationToken ct = default)
+    {
+        if (!IsConfigured(ArrApp.Sonarr)) return new(false, 0);
+        var client = Client(ArrApp.Sonarr);
+        if ((await client.GetAsync($"series?tvdbId={tvdbId}", ct) as JsonArray)?.FirstOrDefault() is not { } series
+            || Int(series, "id") is not { } id)
+            return new(false, 0);
+
+        var stopped = await StopDownloadsAsync(client, $"queue/details?seriesId={id}", ct);
+        await client.DeleteAsync($"series/{id}?deleteFiles=false&addImportListExclusion=false", ct);
+        log.LogInformation("Cancelled the Sonarr request for TVDB show {TvdbId} ({Stopped} download(s) stopped)", tvdbId, stopped);
+        return new(true, stopped);
+    }
+
+    /// <summary>
+    /// Removes queue items and their downloads in the download client, without blocklisting the release
+    /// (it wasn't bad, the user just changed their mind).
+    /// </summary>
+    private static async Task<int> StopDownloadsAsync(ArrClient client, string queuePath, CancellationToken ct)
+    {
+        var ids = (await client.GetAsync(queuePath, ct) as JsonArray ?? [])
+            .Select(r => Int(r, "id")).OfType<int>().Distinct().ToList();
+        foreach (var queueId in ids)
+            await client.DeleteAsync($"queue/{queueId}?removeFromClient=true&blocklist=false", ct);
+        return ids.Count;
+    }
+
     // ------------------------------------------------------------------ queue and history
 
     public async Task<IReadOnlyList<QueueItem>> GetQueueAsync(CancellationToken ct = default)

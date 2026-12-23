@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Layover.App.Messages;
 using Layover.App.Navigation;
+using Layover.App.Services;
 using Layover.App.ViewModels.Items;
 using Layover.Core;
 using Layover.Core.Downloads;
@@ -26,14 +27,16 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
     private readonly IDownloadService _downloads;
     private readonly ILibraryReader _reader;
     private readonly INavigationService _navigation;
+    private readonly IDialogService _dialogs;
     private readonly ILogger<BrowseDetailViewModel> _log;
     private readonly DispatcherTimer _poll = new() { Interval = PollInterval };
     private BrowseItem? _item;
     private BrowseDetails? _details;
 
     public BrowseDetailViewModel(IBrowseService browse, IDownloadService downloads, ILibraryReader reader,
-                                 INavigationService navigation, ILogger<BrowseDetailViewModel> log)
+                                 INavigationService navigation, IDialogService dialogs, ILogger<BrowseDetailViewModel> log)
     {
+        _dialogs = dialogs;
         _browse = browse;
         _downloads = downloads;
         _reader = reader;
@@ -84,26 +87,29 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
 
     /// <summary>The matching library movie or show, once Layover has it.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsInLibrary), nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(ShowRequestButton))]
-    [NotifyCanExecuteChangedFor(nameof(RequestCommand))]
+    [NotifyPropertyChangedFor(nameof(IsInLibrary), nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(ShowRequestButton), nameof(CanCancel))]
+    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand))]
     private int? _libraryId;
 
     public bool IsInLibrary => LibraryId is not null;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(StateText), nameof(IsDownloading), nameof(ShowRequestButton))]
-    [NotifyCanExecuteChangedFor(nameof(RequestCommand))]
+    [NotifyPropertyChangedFor(nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(StateText), nameof(IsDownloading), nameof(ShowRequestButton), nameof(CanCancel))]
+    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand))]
     private DownloadStatus _status = DownloadStatus.None;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice))]
-    [NotifyCanExecuteChangedFor(nameof(RequestCommand))]
+    [NotifyPropertyChangedFor(nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(CanCancel), nameof(StateText))]
+    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand))]
     private bool _isBusy;
+
+    /// <summary>A request (not a cancel) is on its way, for the "Requesting…" wording.</summary>
+    private bool _isRequesting;
 
     /// <summary>Radarr or Sonarr (whichever this title needs) is set up and answered.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(ShowRequestButton))]
-    [NotifyCanExecuteChangedFor(nameof(RequestCommand))]
+    [NotifyPropertyChangedFor(nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(ShowRequestButton), nameof(CanCancel))]
+    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand))]
     private bool _isAppReady;
 
     /// <summary>Under the button: errors, "Waiting for a release", "4 of 10 episodes".</summary>
@@ -117,11 +123,19 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
     /// The download button: hidden once the title is in the library, except while a show is still downloading
     /// more episodes. Disabled (showing the state) once requested.
     /// </summary>
+    /// <summary>
+    /// Requested or downloading, and not finished: the request can be taken back. A show already in the library
+    /// can still stop getting more episodes.
+    /// </summary>
+    public bool CanCancel => IsAppReady && !IsBusy
+                             && (Status.State is RequestState.Requested or RequestState.Downloading)
+                             && (!IsInLibrary || IsShow);
+
     public bool ShowRequestButton => IsAppReady && (!IsInLibrary || Status.State == RequestState.Downloading);
     public bool IsDownloading => Status.State == RequestState.Downloading;
 
     /// <summary>The button text: Download, Requested, Downloading 42%, Downloaded.</summary>
-    public string StateText => IsBusy && Status.State == RequestState.NotRequested ? "Requesting…" : ArrRules.Describe(Status);
+    public string StateText => _isRequesting ? "Requesting…" : ArrRules.Describe(Status);
 
     private string AppName => ArrRules.Name(IsShow ? ArrApp.Sonarr : ArrApp.Radarr);
 
@@ -264,8 +278,8 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
     private async Task Request()
     {
         if (_item is null || _details is null) return;
+        _isRequesting = true;
         IsBusy = true;
-        OnPropertyChanged(nameof(StateText));
         StateDetail = null;
         try
         {
@@ -298,9 +312,38 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
         }
         finally
         {
+            _isRequesting = false;
             IsBusy = false;
-            OnPropertyChanged(nameof(StateText));
         }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanCancel))]
+    private async Task CancelRequest()
+    {
+        if (_item is null || _details is null) return;
+        var downloading = Status.State == RequestState.Downloading;
+        var keep = IsShow ? "Episodes already in your library stay." : "Nothing in your library is deleted.";
+        if (!_dialogs.Confirm("Cancel request",
+                $"Remove {_details.Title} from {AppName}?{(downloading ? " Its download stops and the partial file is deleted." : "")} {keep}"))
+            return;
+
+        IsBusy = true;
+        StateDetail = null;
+        try
+        {
+            var outcome = IsShow
+                ? await _downloads.CancelSeriesAsync(_details.TvdbId!.Value)
+                : await _downloads.CancelMovieAsync(_item.TmdbId);
+            WeakReferenceMessenger.Default.Send(new NoticeMessage(outcome.Cancelled
+                ? $"Cancelled {_details.Title}"
+                : $"{_details.Title} wasn't in {AppName}"));
+            await RefreshStateAsync();
+        }
+        catch (ArrException ex)
+        {
+            StateDetail = ex.Message;
+        }
+        finally { IsBusy = false; }
     }
 
     [RelayCommand]

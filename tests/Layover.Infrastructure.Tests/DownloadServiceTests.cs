@@ -381,6 +381,64 @@ public class DownloadServiceTests
         Assert.Equal(RequestState.Downloaded, (await _service.GetSeriesStatusAsync(81189)).State);
     }
 
+    // ------------------------------------------------------------------ cancel
+
+    [Fact]
+    public async Task Cancel_movie_stops_its_downloads_then_removes_it_keeping_files()
+    {
+        _arr.On("GET", ":7878/api/v3/movie?tmdbId=129", """[{"id":8,"hasFile":false}]""");
+        _arr.On("GET", ":7878/api/v3/queue/details?movieId=8", """[{"id":41,"size":10,"sizeleft":5},{"id":42,"size":10,"sizeleft":9}]""");
+        _arr.On("DELETE", ":7878/api/v3/queue/41?removeFromClient=true&blocklist=false", "");
+        _arr.On("DELETE", ":7878/api/v3/queue/42?removeFromClient=true&blocklist=false", "");
+        _arr.On("DELETE", ":7878/api/v3/movie/8?deleteFiles=false&addImportExclusion=false", "");
+
+        var outcome = await _service.CancelMovieAsync(129);
+
+        Assert.Equal(new CancelOutcome(true, 2), outcome);
+        var deletes = _arr.Requests.Where(r => r.Method == "DELETE").Select(r => r.Url[(r.Url.IndexOf("/api/v3/") + 8)..]).ToList();
+        Assert.Equal(["queue/41?removeFromClient=true&blocklist=false", "queue/42?removeFromClient=true&blocklist=false",
+                      "movie/8?deleteFiles=false&addImportExclusion=false"], deletes);   // downloads first, never files
+        Assert.All(_arr.Requests, r => Assert.Equal(RadarrKey, r.ApiKey));
+    }
+
+    [Fact]
+    public async Task Cancel_movie_not_in_radarr_does_nothing()
+    {
+        _arr.On("GET", ":7878/api/v3/movie?tmdbId=129", "[]");
+        Assert.Equal(new CancelOutcome(false, 0), await _service.CancelMovieAsync(129));
+        Assert.DoesNotContain(_arr.Requests, r => r.Method == "DELETE");
+    }
+
+    [Fact]
+    public async Task Cancel_series_removes_it_from_sonarr_keeping_episodes()
+    {
+        _arr.On("GET", ":8989/api/v3/series?tvdbId=81189", """[{"id":3}]""");
+        _arr.On("GET", ":8989/api/v3/queue/details?seriesId=3", """[{"id":7}]""");
+        _arr.On("DELETE", ":8989/api/v3/queue/7?removeFromClient=true&blocklist=false", "");
+        _arr.On("DELETE", ":8989/api/v3/series/3?deleteFiles=false&addImportListExclusion=false", "");
+
+        Assert.Equal(new CancelOutcome(true, 1), await _service.CancelSeriesAsync(81189));
+        Assert.Contains(_arr.Requests, r => r.Method == "DELETE" && r.Url.EndsWith("series/3?deleteFiles=false&addImportListExclusion=false"));
+    }
+
+    [Fact]
+    public async Task Cancel_without_the_app_set_up_does_nothing()
+    {
+        _settings.Current.RadarrApiKey = null;
+        Assert.False((await _service.CancelMovieAsync(129)).Cancelled);
+        Assert.Empty(_arr.Requests);
+    }
+
+    [Fact]
+    public async Task Cancel_when_radarr_refuses_throws_a_readable_error()
+    {
+        _arr.On("GET", ":7878/api/v3/movie?tmdbId=129", """[{"id":8}]""");
+        _arr.On("GET", ":7878/api/v3/queue/details?movieId=8", "[]");
+        _arr.On("DELETE", ":7878/api/v3/movie/8?deleteFiles=false&addImportExclusion=false", """{"message":"Database is locked"}""", HttpStatusCode.InternalServerError);
+        var ex = await Assert.ThrowsAsync<ArrException>(() => _service.CancelMovieAsync(129));
+        Assert.Equal("Radarr said: Database is locked", ex.Message);
+    }
+
     // ------------------------------------------------------------------ queue and imports
 
     [Fact]

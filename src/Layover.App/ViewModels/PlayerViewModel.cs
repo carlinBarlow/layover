@@ -657,7 +657,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     {
         if (track is null) return;
         _userChoseSubtitle = true;
-        MediaPlayer.SetSpu(track.Id);
+        var ok = MediaPlayer.SetSpu(track.Id);
+        _log.LogDebug("Subtitle track {Id} chosen by the user (accepted: {Ok}, now {Spu})", track.Id, ok, MediaPlayer.Spu);
         ToastRequested?.Invoke(track.Id < 0 ? "Subtitles off" : $"Subtitles: {track.Name}");
         QueueTrackRefresh();
     }

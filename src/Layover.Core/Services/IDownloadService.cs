@@ -33,6 +33,15 @@ public interface IDownloadService
     /// <param name="tvdbId">Sonarr finds shows by TheTVDB id; TMDB gives it in a show's external ids.</param>
     Task<AddOutcome> AddSeriesAsync(int tvdbId, SeasonChoice seasons, IReadOnlyList<int>? picked = null, CancellationToken ct = default);
 
+    /// <summary>
+    /// Takes a movie back out of Radarr: stops and removes its downloads (from the download client too), then
+    /// removes the movie. Files already imported are never deleted.
+    /// </summary>
+    Task<CancelOutcome> CancelMovieAsync(int tmdbId, CancellationToken ct = default);
+
+    /// <summary>Takes a show back out of Sonarr, the same way. Episodes already in the library stay.</summary>
+    Task<CancelOutcome> CancelSeriesAsync(int tvdbId, CancellationToken ct = default);
+
     /// <summary>Everything downloading or waiting, from both apps (an app that isn't set up is skipped).</summary>
     Task<IReadOnlyList<QueueItem>> GetQueueAsync(CancellationToken ct = default);
 

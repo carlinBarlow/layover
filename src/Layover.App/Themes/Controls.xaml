@@ -154,6 +154,9 @@
         <Setter Property="OverridesDefaultStyle" Value="True"/>
         <Setter Property="HasDropShadow" Value="False"/>
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+        <!-- A tooltip inherits fonts from the element it belongs to, and icon buttons use the icon font,
+             which has no letters (they show as boxes) -->
+        <Setter Property="FontFamily" Value="{StaticResource AppFont}"/>
         <Setter Property="FontSize" Value="12"/>
         <Setter Property="Template">
             <Setter.Value>

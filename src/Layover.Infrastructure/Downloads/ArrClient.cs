@@ -30,6 +30,14 @@ public sealed class ArrClient(HttpClient http, ArrApp app, string baseUrl, strin
         return await ReadAsync(response, ct);
     }
 
+    /// <summary>Deletes something. Already gone (404) counts as done.</summary>
+    public async Task DeleteAsync(string path, CancellationToken ct)
+    {
+        using var response = await SendAsync(HttpMethod.Delete, path, null, ct);
+        if (response.StatusCode == HttpStatusCode.NotFound) return;
+        await ThrowIfFailedAsync(response, ct);
+    }
+
     /// <summary>Posts JSON. A 400 doesn't throw: the caller gets the status and the validation errors.</summary>
     public async Task<(HttpStatusCode Status, JsonNode? Body)> PostAsync(string path, JsonNode body, CancellationToken ct)
     {

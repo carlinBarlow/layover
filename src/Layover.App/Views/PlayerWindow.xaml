@@ -134,6 +134,8 @@
             </Grid>
 
             <!-- ===== Subtitle menu ===== -->
+            <!-- These controls end up in LibVLCSharp's overlay window, outside this window's name scope, so a
+                 binding by ElementName finds nothing in here. Bind through RelativeSource instead. -->
             <Border x:Name="SubtitleMenu" Style="{StaticResource PlayerMenu}" Visibility="Collapsed"
                     HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,80,96">
                 <StackPanel>
@@ -144,7 +146,7 @@
                                 <DataTemplate>
                                     <Button Style="{StaticResource PlayerMenuItem}" ContentTemplate="{StaticResource TrackOptionContent}"
                                             Content="{Binding}" AutomationProperties.Name="{Binding Name}"
-                                            Command="{Binding DataContext.SelectSubtitleCommand, ElementName=SubtitleList}"
+                                            Command="{Binding DataContext.SelectSubtitleCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                             CommandParameter="{Binding}"/>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
@@ -191,7 +193,7 @@
                                 <DataTemplate>
                                     <Button Style="{StaticResource PlayerMenuItem}" ContentTemplate="{StaticResource TrackOptionContent}"
                                             Content="{Binding}" AutomationProperties.Name="{Binding Name}"
-                                            Command="{Binding DataContext.SelectAudioCommand, ElementName=AudioList}"
+                                            Command="{Binding DataContext.SelectAudioCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                             CommandParameter="{Binding}"/>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
