@@ -381,6 +381,81 @@ public class DownloadServiceTests
         Assert.Equal(RequestState.Downloaded, (await _service.GetSeriesStatusAsync(81189)).State);
     }
 
+    [Fact]
+    public async Task Series_status_lists_the_monitored_seasons_and_compares_by_value()
+    {
+        _arr.On("GET", ":8989/api/v3/series?tvdbId=121361", """
+            [{"id":5,"statistics":{"episodeFileCount":10,"episodeCount":10},
+              "seasons":[{"seasonNumber":2,"monitored":false},{"seasonNumber":1,"monitored":true},{"seasonNumber":0,"monitored":false}]}]
+            """);
+        _arr.On("GET", ":8989/api/v3/queue/details?seriesId=5", "[]");
+
+        var first = await _service.GetSeriesStatusAsync(121361);
+        var second = await _service.GetSeriesStatusAsync(121361);
+
+        Assert.Equal(RequestState.Downloaded, first.State);
+        Assert.Equal([1], first.MonitoredSeasons!);
+        Assert.Equal(first, second);   // a fresh list with the same seasons is no change
+        Assert.NotEqual(first, first with { MonitoredSeasons = [1, 2] });
+    }
+
+    // ------------------------------------------------------------------ more seasons
+
+    private const string GameOfThrones = """
+        [{"id":5,"title":"Game of Thrones","monitored":true,"qualityProfileId":4,
+          "seasons":[{"seasonNumber":0,"monitored":false},{"seasonNumber":1,"monitored":true},
+                     {"seasonNumber":2,"monitored":false},{"seasonNumber":3,"monitored":false}]}]
+        """;
+
+    [Fact]
+    public async Task Add_seasons_monitors_them_keeps_the_rest_and_searches()
+    {
+        _arr.On("GET", ":8989/api/v3/series?tvdbId=121361", GameOfThrones);
+        _arr.On("PUT", ":8989/api/v3/series/5", "{}");
+        _arr.On("POST", ":8989/api/v3/command", "{}");
+
+        var outcome = await _service.AddSeasonsAsync(121361, [3, 2]);
+
+        Assert.True(outcome.Ok);
+        Assert.Equal("Requested 2 more seasons of Game of Thrones.", outcome.Message);
+        var put = _arr.Requests.Single(r => r.Method == "PUT").Json!;
+        var monitored = put["seasons"]!.AsArray().ToDictionary(s => (int)s!["seasonNumber"]!, s => (bool)s!["monitored"]!);
+        Assert.Equal(new Dictionary<int, bool> { [0] = false, [1] = true, [2] = true, [3] = true }, monitored);
+        Assert.Equal(4, (int)put["qualityProfileId"]!);   // the rest of the series goes back unchanged
+
+        var searches = _arr.Requests.Where(r => r.Method == "POST").Select(r => r.Json!).ToList();
+        Assert.Equal([2, 3], searches.Select(j => (int)j["seasonNumber"]!));
+        Assert.All(searches, j => Assert.Equal(("SeasonSearch", 5), ((string)j["name"]!, (int)j["seriesId"]!)));
+        Assert.All(_arr.Requests, r => Assert.Equal(SonarrKey, r.ApiKey));
+    }
+
+    [Fact]
+    public async Task Add_one_season_names_it()
+    {
+        _arr.On("GET", ":8989/api/v3/series?tvdbId=121361", GameOfThrones);
+        _arr.On("PUT", ":8989/api/v3/series/5", "{}");
+        _arr.On("POST", ":8989/api/v3/command", "{}");
+        Assert.Equal("Requested season 2 of Game of Thrones.", (await _service.AddSeasonsAsync(121361, [2])).Message);
+    }
+
+    [Fact]
+    public async Task Add_seasons_to_a_show_sonarr_lost_changes_nothing()
+    {
+        _arr.On("GET", ":8989/api/v3/series?tvdbId=121361", "[]");
+        var outcome = await _service.AddSeasonsAsync(121361, [2]);
+        Assert.Equal(AddResult.NotFound, outcome.Result);
+        Assert.DoesNotContain(_arr.Requests, r => r.Method is "PUT" or "POST");
+    }
+
+    [Fact]
+    public async Task Add_seasons_sonarr_does_not_list_changes_nothing()
+    {
+        _arr.On("GET", ":8989/api/v3/series?tvdbId=121361", GameOfThrones);
+        var outcome = await _service.AddSeasonsAsync(121361, [9]);
+        Assert.Equal(AddResult.NotFound, outcome.Result);
+        Assert.DoesNotContain(_arr.Requests, r => r.Method is "PUT" or "POST");
+    }
+
     // ------------------------------------------------------------------ cancel
 
     [Fact]

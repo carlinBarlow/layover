@@ -34,6 +34,12 @@ public interface IDownloadService
     Task<AddOutcome> AddSeriesAsync(int tvdbId, SeasonChoice seasons, IReadOnlyList<int>? picked = null, CancellationToken ct = default);
 
     /// <summary>
+    /// For a show Sonarr already has: starts monitoring more seasons and searches for their episodes. Seasons
+    /// already monitored are left as they are.
+    /// </summary>
+    Task<AddOutcome> AddSeasonsAsync(int tvdbId, IReadOnlyList<int> seasons, CancellationToken ct = default);
+
+    /// <summary>
     /// Takes a movie back out of Radarr: stops and removes its downloads (from the download client too), then
     /// removes the movie. Files already imported are never deleted.
     /// </summary>

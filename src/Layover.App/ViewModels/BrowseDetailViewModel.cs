@@ -83,24 +83,29 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
 
     public bool ShowSeasonPicker => CanRequest && IsShow && SelectedSeasonChoice.Choice == SeasonChoice.Picked;
 
+    /// <summary>For a show Sonarr already has: the seasons it isn't downloading yet, to tick and add.</summary>
+    public IReadOnlyList<SeasonOptionViewModel> MoreSeasons { get; private set; } = [];
+
+    public bool CanRequestMore => IsAppReady && IsShow && !IsBusy && MoreSeasons.Count > 0;
+
     // ------------------------------------------------------------------ state
 
     /// <summary>The matching library movie or show, once Layover has it.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsInLibrary), nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(ShowRequestButton), nameof(CanCancel))]
-    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand), nameof(RequestMoreSeasonsCommand))]
     private int? _libraryId;
 
     public bool IsInLibrary => LibraryId is not null;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(StateText), nameof(IsDownloading), nameof(ShowRequestButton), nameof(CanCancel))]
-    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand))]
+    [NotifyPropertyChangedFor(nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(StateText), nameof(IsDownloading), nameof(ShowRequestButton), nameof(CanCancel), nameof(CanRequestMore))]
+    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand), nameof(RequestMoreSeasonsCommand))]
     private DownloadStatus _status = DownloadStatus.None;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(CanCancel), nameof(StateText))]
-    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand))]
+    [NotifyPropertyChangedFor(nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(CanCancel), nameof(StateText), nameof(CanRequestMore))]
+    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand), nameof(RequestMoreSeasonsCommand))]
     private bool _isBusy;
 
     /// <summary>A request (not a cancel) is on its way, for the "Requesting…" wording.</summary>
@@ -108,8 +113,8 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
 
     /// <summary>Radarr or Sonarr (whichever this title needs) is set up and answered.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(ShowRequestButton), nameof(CanCancel))]
-    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand))]
+    [NotifyPropertyChangedFor(nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(ShowRequestButton), nameof(CanCancel), nameof(CanRequestMore))]
+    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand), nameof(RequestMoreSeasonsCommand))]
     private bool _isAppReady;
 
     /// <summary>Under the button: errors, "Waiting for a release", "4 of 10 episodes".</summary>
@@ -120,10 +125,6 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
     public bool ShowSeasonChoice => IsShow && CanRequest;
 
     /// <summary>
-    /// The download button: hidden once the title is in the library, except while a show is still downloading
-    /// more episodes. Disabled (showing the state) once requested.
-    /// </summary>
-    /// <summary>
     /// Requested or downloading, and not finished: the request can be taken back. A show already in the library
     /// can still stop getting more episodes.
     /// </summary>
@@ -131,6 +132,10 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
                              && (Status.State is RequestState.Requested or RequestState.Downloading)
                              && (!IsInLibrary || IsShow);
 
+    /// <summary>
+    /// The download button: hidden once the title is in the library, except while a show is still downloading
+    /// more episodes. Disabled (showing the state) once requested.
+    /// </summary>
     public bool ShowRequestButton => IsAppReady && (!IsInLibrary || Status.State == RequestState.Downloading);
     public bool IsDownloading => Status.State == RequestState.Downloading;
 
@@ -192,8 +197,29 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
 
         Seasons = (d.Seasons ?? []).Select(s => new SeasonOptionViewModel(s)).ToList();
         OnPropertyChanged(nameof(Seasons));
+        UpdateMoreSeasons();
         if (d.PosterPath != _item?.PosterPath) _ = LoadPosterAsync(d.PosterPath);
         _ = LoadBackdropAsync(d.BackdropPath);
+    }
+
+    partial void OnStatusChanged(DownloadStatus value) => UpdateMoreSeasons();
+
+    /// <summary>
+    /// The TMDB seasons Sonarr isn't monitoring, numbered seasons first and specials last. Rebuilt only when that
+    /// list changes, so the 5 second poll doesn't clear the user's ticks.
+    /// </summary>
+    private void UpdateMoreSeasons()
+    {
+        var monitored = Status.MonitoredSeasons;
+        var more = monitored is null || _details?.Seasons is not { } all
+            ? []
+            : all.Where(s => !monitored.Contains(s.Number)).OrderBy(s => s.Number == 0).ThenBy(s => s.Number).ToList();
+        if (more.Select(s => s.Number).SequenceEqual(MoreSeasons.Select(s => s.Number))) return;
+
+        MoreSeasons = more.Select(s => new SeasonOptionViewModel(s)).ToList();
+        OnPropertyChanged(nameof(MoreSeasons));
+        OnPropertyChanged(nameof(CanRequestMore));
+        RequestMoreSeasonsCommand.NotifyCanExecuteChanged();
     }
 
     private async Task LoadPosterAsync(string? path)
@@ -315,6 +341,34 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
             _isRequesting = false;
             IsBusy = false;
         }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRequestMore))]
+    private async Task RequestMoreSeasons()
+    {
+        if (_details is not { TvdbId: { } tvdbId }) return;
+        var picked = MoreSeasons.Where(s => s.IsChecked).Select(s => s.Number).ToList();
+        if (picked.Count == 0)
+        {
+            StateDetail = "Tick the seasons you want first.";
+            return;
+        }
+
+        IsBusy = true;
+        StateDetail = null;
+        try
+        {
+            var outcome = await _downloads.AddSeasonsAsync(tvdbId, picked);
+            if (outcome.Ok) WeakReferenceMessenger.Default.Send(new NoticeMessage(outcome.Message));
+            else StateDetail = outcome.Message;
+            await RefreshStateAsync();
+            _poll.Start();
+        }
+        catch (ArrException ex)
+        {
+            StateDetail = ex.Message;
+        }
+        finally { IsBusy = false; }
     }
 
     [RelayCommand(CanExecute = nameof(CanCancel))]

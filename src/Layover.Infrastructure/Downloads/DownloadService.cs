@@ -90,15 +90,22 @@ public sealed class DownloadService(ISettingsService settings, ILibraryFolderSer
         var files = Int(stats, "episodeFileCount") ?? 0;
         var wanted = Int(stats, "episodeCount") ?? 0;   // monitored episodes that have aired
         var progressText = wanted > 0 ? $"{files} of {wanted} episodes" : null;
+        var monitored = MonitoredSeasons(series);
 
         var queue = await client.GetAsync($"queue/details?seriesId={Int(series, "id")}", ct) as JsonArray ?? [];
         if (queue.Count > 0)
             return new(RequestState.Downloading, queue.Average(Progress),
-                       queue.Count == 1 ? "1 episode in the queue" : $"{queue.Count} episodes in the queue");
+                       queue.Count == 1 ? "1 episode in the queue" : $"{queue.Count} episodes in the queue", monitored);
 
-        if (wanted > 0 && files >= wanted) return new(RequestState.Downloaded, 1, progressText);
-        return new(RequestState.Requested, 0, progressText ?? "Waiting for a release");
+        if (wanted > 0 && files >= wanted) return new(RequestState.Downloaded, 1, progressText, monitored);
+        return new(RequestState.Requested, 0, progressText ?? "Waiting for a release", monitored);
     }
+
+    private static List<int> MonitoredSeasons(JsonNode series) =>
+        (series["seasons"] as JsonArray ?? [])
+            .Where(s => Bool(s, "monitored"))
+            .Select(s => Int(s, "seasonNumber")).OfType<int>()
+            .Order().ToList();
 
     // ------------------------------------------------------------------ add
 
@@ -166,6 +173,44 @@ public sealed class DownloadService(ISettingsService settings, ILibraryFolderSer
         var outcome = await PostAddAsync(client, "series", series, title, ct);
         log.LogInformation("Asked Sonarr for TVDB show {TvdbId} ({Seasons}): {Result}", tvdbId, seasons, outcome.Result);
         return outcome;
+    }
+
+    public async Task<AddOutcome> AddSeasonsAsync(int tvdbId, IReadOnlyList<int> seasons, CancellationToken ct = default)
+    {
+        if (!IsConfigured(ArrApp.Sonarr)) return new(AddResult.NotConfigured, "Set up Sonarr in Settings first.");
+        if (seasons.Count == 0) return new(AddResult.Failed, "Choose at least one season.");
+        var client = Client(ArrApp.Sonarr);
+
+        if ((await client.GetAsync($"series?tvdbId={tvdbId}", ct) as JsonArray)?.FirstOrDefault() is not JsonObject series
+            || Int(series, "id") is not { } id)
+            return new(AddResult.NotFound, "This show isn't in Sonarr any more.");
+        var title = Text(series, "title") ?? "This show";
+
+        // Switch the chosen seasons on, leaving the others as they are, and send the whole series back
+        var wanted = seasons.ToHashSet();
+        var found = new List<int>();
+        foreach (var season in (series["seasons"] as JsonArray ?? []).OfType<JsonObject>())
+        {
+            if (Int(season, "seasonNumber") is not { } n || !wanted.Contains(n)) continue;
+            season["monitored"] = true;
+            found.Add(n);
+        }
+        if (found.Count == 0) return new(AddResult.NotFound, $"Sonarr doesn't list those seasons of {title} yet.");
+        series["monitored"] = true;
+        await client.PutAsync($"series/{id}", series, ct);
+
+        // Monitoring alone only catches new releases; a search looks for what's already out
+        foreach (var n in found.Order())
+            await client.PostAsync("command", new JsonObject { ["name"] = "SeasonSearch", ["seriesId"] = id, ["seasonNumber"] = n }, ct);
+
+        log.LogInformation("Asked Sonarr for more of TVDB show {TvdbId}: seasons {Seasons}", tvdbId, string.Join(", ", found.Order()));
+        var what = found switch
+        {
+            [0] => "the specials",
+            [var only] => $"season {only}",
+            _ => $"{found.Count} more seasons",
+        };
+        return new(AddResult.Added, $"Requested {what} of {title}.");
     }
 
     private static async Task<AddOutcome> PostAddAsync(ArrClient client, string path, JsonObject body, string title, CancellationToken ct)

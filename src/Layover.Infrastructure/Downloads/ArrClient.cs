@@ -46,6 +46,13 @@ public sealed class ArrClient(HttpClient http, ArrApp app, string baseUrl, strin
         return (response.StatusCode, await ReadAsync(response, ct));
     }
 
+    /// <summary>Replaces a resource with an edited copy (Radarr and Sonarr want the whole resource back).</summary>
+    public async Task PutAsync(string path, JsonNode body, CancellationToken ct)
+    {
+        using var response = await SendAsync(HttpMethod.Put, path, body, ct);
+        await ThrowIfFailedAsync(response, ct);
+    }
+
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, JsonNode? body, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(method, $"{baseUrl}/api/v3/{path}");

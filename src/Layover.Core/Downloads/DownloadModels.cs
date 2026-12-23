@@ -53,9 +53,17 @@ public record CancelOutcome(bool Cancelled, int DownloadsStopped);
 
 /// <param name="Progress">0 to 1, for <see cref="RequestState.Downloading"/>.</param>
 /// <param name="Detail">Extra words for the user ("4 of 10 episodes", "Waiting for a release").</param>
-public record DownloadStatus(RequestState State, double Progress = 0, string? Detail = null)
+/// <param name="MonitoredSeasons">For a show Sonarr has: the season numbers it is set to download, in order.</param>
+public record DownloadStatus(RequestState State, double Progress = 0, string? Detail = null, IReadOnlyList<int>? MonitoredSeasons = null)
 {
     public static readonly DownloadStatus None = new(RequestState.NotRequested);
+
+    // By value, seasons included, so the same answer twice doesn't count as a change
+    public virtual bool Equals(DownloadStatus? other) =>
+        other is not null && State == other.State && Progress.Equals(other.Progress) && Detail == other.Detail
+        && (MonitoredSeasons ?? []).SequenceEqual(other.MonitoredSeasons ?? []);
+
+    public override int GetHashCode() => HashCode.Combine(State, Progress, Detail, MonitoredSeasons?.Count ?? 0);
 }
 
 /// <summary>One movie or episode in the download queue.</summary>
