@@ -223,6 +223,69 @@
         </Button>
     </DataTemplate>
 
+    <!-- ===== Browse card: a TMDB poster with an "In library" or "Downloading" badge ===== -->
+
+    <DataTemplate x:Key="BrowseCardTemplate" DataType="{x:Type items:BrowseItemViewModel}">
+        <Button Style="{StaticResource CardButton}" Width="160" Margin="8,8,8,12"
+                AutomationProperties.Name="{Binding Title}"
+                Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                CommandParameter="{Binding}">
+            <StackPanel>
+                <Border Height="240" CornerRadius="8" ClipToBounds="True">
+                    <Border.Clip>
+                        <RectangleGeometry Rect="0,0,160,240" RadiusX="8" RadiusY="8"/>
+                    </Border.Clip>
+                    <Grid>
+                        <Border Style="{StaticResource CardPlaceholder}">
+                            <StackPanel VerticalAlignment="Center" Margin="12">
+                                <TextBlock Text="{Binding PlaceholderGlyph}" Style="{StaticResource IconText}" FontSize="32"
+                                           Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Center"/>
+                                <TextBlock Text="{Binding Title}" Style="{StaticResource MetaText}" TextAlignment="Center"
+                                           Margin="0,12,0,0" MaxHeight="54" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </Border>
+                        <Image controls:ImageLoader.Path="{Binding PosterPath}" controls:ImageLoader.DecodeWidth="320"
+                               Stretch="UniformToFill"/>
+                        <Border CornerRadius="10" Padding="8,3" Margin="8" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                Visibility="{Binding HasBadge, Converter={StaticResource BoolToVisibility}}">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsInLibrary}" Value="True">
+                                            <Setter Property="Background" Value="{StaticResource WatchedBrush}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Text="{Binding Badge}" FontSize="11" FontWeight="SemiBold" Foreground="White"/>
+                        </Border>
+                    </Grid>
+                </Border>
+                <TextBlock Text="{Binding Title}" Margin="2,8,2,0" FontSize="14" TextTrimming="CharacterEllipsis"
+                           Foreground="{StaticResource TextPrimaryBrush}" ToolTip="{Binding Title}"/>
+                <TextBlock Text="{Binding Subtitle}" Margin="2,2,2,0" FontSize="12" TextTrimming="CharacterEllipsis"
+                           Foreground="{StaticResource TextSecondaryBrush}"/>
+            </StackPanel>
+        </Button>
+    </DataTemplate>
+
+    <!-- ===== A download in the Browse page's queue ===== -->
+
+    <DataTemplate x:Key="QueueLineTemplate" DataType="{x:Type items:QueueItemViewModel}">
+        <Border Background="{StaticResource SurfaceBrush}" CornerRadius="8" Padding="14,10" Margin="8,0,8,8" Width="340">
+            <StackPanel>
+                <TextBlock Text="{Binding Title}" FontSize="14" TextTrimming="CharacterEllipsis"
+                           Foreground="{StaticResource TextPrimaryBrush}" ToolTip="{Binding Title}"/>
+                <ProgressBar Style="{StaticResource CardProgress}" Value="{Binding Progress, Mode=OneWay}" Margin="0,8,0,0"
+                             VerticalAlignment="Center" Background="{StaticResource SurfaceRaisedBrush}"/>
+                <TextBlock Text="{Binding StatusLine}" Margin="0,6,0,0" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
+                <TextBlock Text="{Binding Problem}" Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource DangerBrush}"
+                           Visibility="{Binding HasProblem, Converter={StaticResource BoolToVisibility}}"/>
+            </StackPanel>
+        </Border>
+    </DataTemplate>
+
     <!-- What a wide card shows: image, progress, title and subtitle -->
     <DataTemplate x:Key="WideCardFace" DataType="{x:Type items:WideItemViewModel}">
             <StackPanel>

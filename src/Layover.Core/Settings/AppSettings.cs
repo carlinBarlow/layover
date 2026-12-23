@@ -44,4 +44,16 @@ public class AppSettings
     public double? MiniPlayerTop { get; set; }
     public double MiniPlayerWidth { get; set; } = MiniPlayer.DefaultWidth;
     public double MiniPlayerHeight { get; set; } = MiniPlayer.DefaultHeight;
+
+    // Downloads (Browse). An app counts as set up when its API key is saved. The keys stay in this file on
+    // this PC and are never logged or shown again once saved.
+    public string RadarrUrl { get; set; } = Downloads.ArrRules.DefaultRadarrUrl;
+    public string? RadarrApiKey { get; set; }
+    public int? RadarrQualityProfileId { get; set; }
+    public string? RadarrRootFolder { get; set; }
+
+    public string SonarrUrl { get; set; } = Downloads.ArrRules.DefaultSonarrUrl;
+    public string? SonarrApiKey { get; set; }
+    public int? SonarrQualityProfileId { get; set; }
+    public string? SonarrRootFolder { get; set; }
 }

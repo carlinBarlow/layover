@@ -10,6 +10,7 @@ using Layover.App.Navigation;
 using Layover.App.Services;
 using Layover.App.ViewModels.Items;
 using Layover.Core;
+using Layover.Core.Downloads;
 using Layover.Core.Models;
 using Layover.Core.Parsing;
 using Layover.Core.Services;
@@ -61,8 +62,10 @@ public partial class SettingsViewModel : ObservableObject, INavigationAware
                              IMetadataService metadata, IImageCache images, ShellViewModel shell,
                              IDialogService dialogs, LibraryWatcher watcher, TrickplayService trickplay,
                              TrickplayStore trickplayStore, GamepadService gamepad, IRenameService renames,
-                             ILogger<SettingsViewModel> log)
+                             IDownloadService downloads, ILogger<SettingsViewModel> log)
     {
+        Radarr = new ArrSettingsViewModel(ArrApp.Radarr, settings, downloads, log, shell.RefreshDownloads);
+        Sonarr = new ArrSettingsViewModel(ArrApp.Sonarr, settings, downloads, log, shell.RefreshDownloads);
         _renames = renames;
         _gamepad = gamepad;
         WeakEventManager<GamepadService, EventArgs>.AddHandler(gamepad, nameof(GamepadService.ConnectionChanged),
@@ -108,6 +111,10 @@ public partial class SettingsViewModel : ObservableObject, INavigationAware
 
     public ObservableCollection<LibraryFolderRow> Folders { get; } = [];
 
+    /// <summary>The Downloads section: Radarr for movies, Sonarr for shows.</summary>
+    public ArrSettingsViewModel Radarr { get; }
+    public ArrSettingsViewModel Sonarr { get; }
+
     public string DataFolder => AppPaths.Root;
     public string LogsFolder => AppPaths.Logs;
 
@@ -121,6 +128,10 @@ public partial class SettingsViewModel : ObservableObject, INavigationAware
         await LoadFoldersAsync();
         await UpdateImageCacheSizeAsync();
         await UpdatePreviewStatusAsync();
+
+        // Checked last and side by side: a stopped Radarr or Sonarr can take a few seconds to time out
+        var libraries = await _folders.GetAllAsync();
+        await Task.WhenAll(Radarr.LoadAsync(libraries), Sonarr.LoadAsync(libraries));
     }
 
     // ------------------------------------------------------------------ TMDB key

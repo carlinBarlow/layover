@@ -20,6 +20,7 @@ public static class AppServiceCollectionExtensions
         services.AddSingleton<TrickplayGenerator>();
         services.AddSingleton<TrickplayService>();
         services.AddSingleton<GamepadService>();
+        services.AddSingleton<DownloadMonitor>();
         services.AddSingleton<SearchViewModel>();
 
         services.AddSingleton<ShellViewModel>();
@@ -35,6 +36,8 @@ public static class AppServiceCollectionExtensions
         services.AddTransient<FixMatchViewModel>();
         services.AddTransient<CollectionsViewModel>();
         services.AddTransient<CollectionViewModel>();
+        services.AddTransient<BrowseViewModel>();
+        services.AddTransient<BrowseDetailViewModel>();
 
         // One LibVLC for the whole app. Creating it loads the plugins (slow the first time), so it is lazy
         // and App warms it up in the background after startup.

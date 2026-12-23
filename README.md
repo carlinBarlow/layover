@@ -21,7 +21,8 @@ Layover turns folders of downloaded video into a browsable poster library, in th
 - Subtitles and audio: External `.srt`, `.ass`, `.ssa`, `.vtt` and `.sub`/`.idx` files are found automatically. Preferred audio and subtitle languages are applied on their own, forced subtitles come on for foreign language scenes, and the tracks you pick are remembered for each title.
 - Missing drives: Titles on an unplugged drive are marked "Drive not connected" instead of being removed, and the library is rescanned when the drive returns. Watch history is never lost.
 - Tidy file names: Settings can suggest names that follow the naming guide for messy files, such as `Heat.1995.1080p.BluRay.mkv` to `Heat (1995)\Heat (1995).mkv`. You review every change and choose which to apply. Subtitles and extras named after a file are renamed with it, and watch history stays.
-- Read only by default: Layover never writes to your media folders unless you use Tidy file names.
+- Browse and download (optional): If you run Radarr and Sonarr on the same PC, a Browse page lists trending, popular and top rated titles from TMDB, with search. One button asks Radarr or Sonarr for a movie or for the seasons of a show you pick, then shows Requested, Downloading 42% and finally In library. Layover never downloads anything itself.
+- Read only by default: Layover never writes to your media folders unless you use Tidy file names. Radarr and Sonarr write their own downloads.
 
 ## Requirements
 
@@ -67,7 +68,7 @@ TV Shows\
       Breaking Bad S01E02.mkv
 ```
 
-The year is how Layover tells apart titles with the same name. If a title still matches the wrong thing, add the TMDB id to the folder name, for example `Inception (2010) [tmdbid-27205]`, or use Fix Match on its detail page.
+The year is how Layover tells apart titles with the same name. If a title still matches the wrong thing, add the TMDB id to the folder name, for example `Inception (2010) [tmdbid-27205]` or Radarr's style `Inception (2010) {tmdb-27205}`, or use Fix Match on its detail page. Other id tags such as `{tvdb-81189}` or `{imdb-tt1375666}` are ignored.
 
 Messy names dropped loose into a library also work. Release tags such as `1080p`, `WEB` or `x264` are ignored, so `Blade.Runner.2049.2017.1080p.mkv` is read as Blade Runner 2049 (2017).
 
@@ -83,6 +84,19 @@ Movies\
     Featurettes\
       Dreams within dreams.mkv
 ```
+
+## Browse and download
+
+Browse is optional and stays hidden until you connect Radarr (movies) or Sonarr (shows). Both must run on the same PC as Layover, along with an indexer manager such as Prowlarr and a download client. Layover only talks to them; finding releases, downloading and quality choices all stay in those apps.
+
+1. In Radarr and Sonarr, add your Layover library folders as root folders (Settings, Media Management): your Movies folder in Radarr and your TV Shows folder in Sonarr.
+2. Optional but recommended: set the folder formats so new folders carry the TMDB id, which makes matching exact.
+   - Radarr, Movie Folder Format: `{Movie CleanTitle} ({Release Year}) {tmdb-{TmdbId}}`
+   - Sonarr, Series Folder Format: `{Series TitleYear} {tmdb-{TmdbId}}`
+3. In Layover, open Settings, Downloads. Enter each app's address (usually `http://localhost:7878` for Radarr and `http://localhost:8989` for Sonarr) and its API key, found under Settings, General, Security in that app. Press Save and test.
+4. Pick a quality profile and the root folder to save into. Layover warns if that folder isn't one of its libraries.
+
+Browse needs the internet and a TMDB key. While something downloads, the top of the Browse page shows its progress. When Radarr or Sonarr moves the file into your library, the folder watcher scans it in and Layover says so. API keys are stored only in `settings.json` on your PC, are never shown again after saving, and are never written to the log.
 
 ## Keyboard shortcuts
 
@@ -127,8 +141,8 @@ Everything Layover stores is in `%LOCALAPPDATA%\Layover`:
 | Path | Contents |
 |---|---|
 | `library.db` | The library and watch progress (SQLite) |
-| `settings.json` | Settings, including a saved TMDB key |
-| `images\` | Downloaded artwork |
+| `settings.json` | Settings, including saved TMDB, Radarr and Sonarr keys |
+| `images\` | Downloaded artwork, including Browse posters |
 | `trickplay\` | Seek bar preview frames (can be deleted from Settings) |
 | `logs\` | Daily log files |
 
@@ -175,7 +189,7 @@ The script runs the tests, publishes a self contained ReadyToRun build into `pub
 ```
 src\
   Layover.Core\             Models, filename parser, service interfaces and pure rules. No UI, database or network.
-  Layover.Infrastructure\   SQLite and EF Core, the library scanner and folder watcher, TMDB client, image cache, settings file, renaming.
+  Layover.Infrastructure\   SQLite and EF Core, the library scanner and folder watcher, TMDB client, image cache, settings file, renaming, Radarr and Sonarr client.
   Layover.App\              The WPF app: views, view models, the player, seek previews, controller input, themes.
 tests\
   Layover.Core.Tests\

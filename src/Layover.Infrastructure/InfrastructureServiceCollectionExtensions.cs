@@ -1,6 +1,7 @@
 using Layover.Core;
 using Layover.Core.Services;
 using Layover.Infrastructure.Data;
+using Layover.Infrastructure.Downloads;
 using Layover.Infrastructure.Library;
 using Layover.Infrastructure.Metadata;
 using Layover.Infrastructure.Playback;
@@ -37,7 +38,10 @@ public static class InfrastructureServiceCollectionExtensions
             c.DefaultRequestHeaders.UserAgent.ParseAdd("Layover/0.1");
         });
         services.AddSingleton<IImageCache, ImageCache>();
-        services.AddSingleton<ITmdbApi, TmdbApi>();
+        services.AddSingleton<TmdbApi>();
+        services.AddSingleton<ITmdbApi>(sp => sp.GetRequiredService<TmdbApi>());
+        services.AddSingleton<ITmdbBrowseApi>(sp => sp.GetRequiredService<TmdbApi>());
+        services.AddSingleton<IBrowseService, TmdbBrowseService>();
         services.AddSingleton<IMetadataService, TmdbMetadataService>();
 
         // Watch progress, and movie tech info (the app registers the IMediaProbe it needs)
@@ -49,6 +53,12 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<ICollectionService, CollectionService>();
         services.AddSingleton<IExtrasService, ExtrasService>();
         services.AddSingleton<IRenameService, RenameService>();
+
+        // Radarr and Sonarr on this PC. Short timeout: they are local, so a slow answer means they are not running.
+        // No HttpClient logging, so request details never reach the log (the API key is a header, but be sure).
+        services.AddHttpClient(DownloadService.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(10))
+            .RemoveAllLoggers();
+        services.AddSingleton<IDownloadService, DownloadService>();
         return services;
     }
 }

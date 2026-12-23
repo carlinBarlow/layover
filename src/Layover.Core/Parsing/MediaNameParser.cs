@@ -9,8 +9,13 @@ public static partial class MediaNameParser
     [GeneratedRegex(@"^(?<title>.+?)\s*\((?<year>(?:19|20)\d{2})\)", RegexOptions.IgnoreCase)]
     private static partial Regex CleanMovieRegex();
 
-    [GeneratedRegex(@"\[tmdbid-(?<id>\d+)\]", RegexOptions.IgnoreCase)]
+    // "[tmdbid-27205]" (Jellyfin), "{tmdb-27205}" and "[tmdb-27205]" (Radarr and Sonarr folder formats)
+    [GeneratedRegex(@"[\[\{]tmdb(?:id)?-(?<id>\d+)[\]\}]", RegexOptions.IgnoreCase)]
     private static partial Regex TmdbIdRegex();
+
+    // Other ids Radarr and Sonarr can put in folder names ("{tvdb-81189}", "[imdbid-tt1375666]"); not used, just removed
+    [GeneratedRegex(@"\s*[\[\{](?:tvdb|imdb)(?:id)?-[^\]\}]+[\]\}]", RegexOptions.IgnoreCase)]
+    private static partial Regex OtherIdRegex();
 
     // A year between separators: ".2012." " 2012" "[2012]". Never at the very start, so "1917" stays a title.
     [GeneratedRegex(@"(?<=[\s._\-\(\[])(?<year>(?:19|20)\d{2})(?=$|[\s._\-\)\]])")]
@@ -48,7 +53,7 @@ public static partial class MediaNameParser
             tmdbId = int.Parse(idMatch.Groups["id"].Value);
             name = name.Remove(idMatch.Index, idMatch.Length);
         }
-        name = name.Trim();
+        name = WhitespaceRegex().Replace(OtherIdRegex().Replace(name, ""), " ").Trim();
 
         // Convention names keep their punctuation ("Mr. Robot", "S.W.A.T.")
         var clean = CleanMovieRegex().Match(name);

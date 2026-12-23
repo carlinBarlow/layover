@@ -2,13 +2,16 @@ using Layover.Core.Services;
 using Microsoft.Extensions.Logging;
 using TMDbLib.Client;
 using TMDbLib.Objects.Exceptions;
+using TMDbLib.Objects.General;
 using TMDbLib.Objects.Movies;
+using TMDbLib.Objects.Search;
+using TMDbLib.Objects.Trending;
 using TMDbLib.Objects.TvShows;
 
 namespace Layover.Infrastructure.Metadata;
 
 /// <summary><see cref="ITmdbApi"/> over TMDbLib. The client is rebuilt if the API key or language changes.</summary>
-public sealed class TmdbApi(ISettingsService settings, ILogger<TmdbApi> log) : ITmdbApi
+public sealed class TmdbApi(ISettingsService settings, ILogger<TmdbApi> log) : ITmdbApi, ITmdbBrowseApi
 {
     private static readonly TimeSpan ConnectionTestTimeout = TimeSpan.FromSeconds(10);
 
@@ -112,6 +115,61 @@ public sealed class TmdbApi(ISettingsService settings, ILogger<TmdbApi> log) : I
 
         return new TmdbSeasonDetails(season.SeasonNumber, Blank(season.Name), Blank(season.Overview), season.PosterPath, episodes);
     }
+
+    // ------------------------------------------------------------------ Browse
+
+    public async Task<IReadOnlyList<BrowseItem>> GetListAsync(BrowseList list, int page, CancellationToken ct)
+    {
+        var c = Client();
+        var language = settings.Current.MetadataLanguage;
+        IEnumerable<BrowseItem?> items = list switch
+        {
+            BrowseList.Trending => (await c.GetTrendingAllAsync(TimeWindow.Week, page, language, ct))?.Results?.Select(ToItem) ?? [],
+            BrowseList.PopularMovies => (await c.GetMoviePopularListAsync(language, page, null, ct))?.Results?.Select(Movie) ?? [],
+            BrowseList.TopRatedMovies => (await c.GetMovieTopRatedListAsync(language, page, null, ct))?.Results?.Select(Movie) ?? [],
+            BrowseList.PopularShows => (await c.GetTvShowPopularAsync(page, language, ct))?.Results?.Select(Show) ?? [],
+            BrowseList.TopRatedShows => (await c.GetTvShowTopRatedAsync(page, language, ct))?.Results?.Select(Show) ?? [],
+            _ => [],
+        };
+        return items.OfType<BrowseItem>().ToList();
+    }
+
+    public async Task<IReadOnlyList<BrowseItem>> SearchAsync(string query, int page, CancellationToken ct)
+    {
+        var results = await Client().SearchMultiAsync(query, page, false, ct);
+        return results?.Results?.Select(ToItem).OfType<BrowseItem>().ToList() ?? [];
+    }
+
+    public async Task<BrowseDetails?> GetShowDetailsAsync(int tmdbId, CancellationToken ct)
+    {
+        var s = await Client().GetTvShowAsync(tmdbId, TvShowMethods.ContentRatings | TvShowMethods.ExternalIds, null, null, ct);
+        if (s is null) return null;
+
+        var rating = s.ContentRatings?.Results?.FirstOrDefault(r => r.Iso_3166_1 == "US")?.Rating;
+        int? tvdbId = int.TryParse(s.ExternalIds?.TvdbId?.ToString(), out var t) && t > 0 ? t : null;
+        var seasons = s.Seasons?
+            .Select(x => new BrowseSeason(x.SeasonNumber, Blank(x.Name) ?? $"Season {x.SeasonNumber}", x.EpisodeCount, x.AirDate?.Year))
+            .OrderBy(x => x.Number == 0 ? int.MaxValue : x.Number)   // specials last
+            .ToList() ?? [];
+
+        return new BrowseDetails(
+            BrowseKind.Show, s.Id, s.Name ?? "", s.FirstAirDate?.Year, Blank(s.Overview), Blank(s.Tagline), null,
+            s.Genres?.Select(g => g.Name).OfType<string>().ToList() ?? [],
+            s.VoteAverage > 0 ? s.VoteAverage : null, Blank(rating), s.PosterPath, s.BackdropPath, tvdbId, seasons);
+    }
+
+    private static BrowseItem? ToItem(object result) => result switch
+    {
+        SearchMovie m => Movie(m),
+        SearchTv t => Show(t),
+        _ => null,   // people, collections
+    };
+
+    private static BrowseItem Movie(SearchMovie m) =>
+        new(BrowseKind.Movie, m.Id, m.Title ?? "", m.ReleaseDate?.Year, Blank(m.Overview), m.PosterPath, m.VoteAverage > 0 ? m.VoteAverage : null);
+
+    private static BrowseItem Show(SearchTv t) =>
+        new(BrowseKind.Show, t.Id, t.Name ?? "", t.FirstAirDate?.Year, Blank(t.Overview), t.PosterPath, t.VoteAverage > 0 ? t.VoteAverage : null);
 
     private TMDbClient Client()
     {

@@ -1,3 +1,4 @@
+using System.Net.NetworkInformation;
 using System.Windows;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -11,7 +12,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Layover.App.ViewModels;
 
-public enum ShellSection { None, Home, Movies, TvShows, Collections, Settings }
+public enum ShellSection { None, Home, Movies, TvShows, Collections, Browse, Settings }
 
 /// <summary>The main window: nav rail, the page on screen, back navigation and the scan status pill.</summary>
 public partial class ShellViewModel : ObservableObject
@@ -21,8 +22,10 @@ public partial class ShellViewModel : ObservableObject
     private readonly IMetadataService _metadata;
     private readonly ISettingsService _settings;
     private readonly IImageCache _images;
+    private readonly IDownloadService _downloads;
     private readonly ILogger<ShellViewModel> _log;
     private readonly DispatcherTimer _hideStatusTimer = new() { Interval = TimeSpan.FromSeconds(4) };
+    private readonly Queue<string> _waitingNotices = new();
 
     [ObservableProperty]
     private ObservableObject? _currentPage;
@@ -44,8 +47,12 @@ public partial class ShellViewModel : ObservableObject
 
     public ShellViewModel(INavigationService navigation, ILibraryScanner scanner, IMetadataService metadata,
                           ISettingsService settings, IImageCache images, SearchViewModel search,
-                          ILogger<ShellViewModel> log)
+                          IDownloadService downloads, ILogger<ShellViewModel> log)
     {
+        _downloads = downloads;
+        _isBrowseVisible = downloads.AnyConfigured;
+        _isOnline = NetworkInterface.GetIsNetworkAvailable();
+        NetworkChange.NetworkAvailabilityChanged += (_, e) => OnUiThread(() => IsOnline = e.IsAvailable);
         Search = search;
         _navigation = navigation;
         _scanner = scanner;
@@ -63,6 +70,7 @@ public partial class ShellViewModel : ObservableObject
                 MoviesViewModel => ShellSection.Movies,
                 TvShowsViewModel => ShellSection.TvShows,
                 CollectionsViewModel or CollectionViewModel => ShellSection.Collections,
+                BrowseViewModel or BrowseDetailViewModel => ShellSection.Browse,
                 SettingsViewModel => ShellSection.Settings,
                 _ => ShellSection.None,
             };
@@ -72,15 +80,43 @@ public partial class ShellViewModel : ObservableObject
         // Scanner events arrive on a background thread; a scan started from any page shows up here
         _scanner.ProgressChanged += (_, p) => OnUiThread(() => ShowScanProgress(p));
         _scanner.ScanCompleted += (_, s) => OnUiThread(() => _ = AfterScanAsync(s));
-        _hideStatusTimer.Tick += (_, _) => { _hideStatusTimer.Stop(); IsScanStatusVisible = false; };
+        _hideStatusTimer.Tick += (_, _) =>
+        {
+            _hideStatusTimer.Stop();
+            IsScanStatusVisible = false;
+            if (!IsScanning && _waitingNotices.TryDequeue(out var next)) ShowNotice(next);
+        };
 
         // Short confirmations ("Added to Flight Queue") borrow the pill, unless a scan is using it
         WeakReferenceMessenger.Default.Register<ShellViewModel, NoticeMessage>(this, static (vm, msg) => vm.ShowNotice(msg.Text));
     }
 
+    /// <summary>Browse is in the nav rail only when Radarr or Sonarr is set up.</summary>
+    [ObservableProperty]
+    private bool _isBrowseVisible;
+
+    /// <summary>Windows thinks there is a network. Browse is greyed out without one (it needs TMDB).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BrowseToolTip))]
+    private bool _isOnline;
+
+    public string BrowseToolTip => IsOnline ? "Find movies and shows to download" : "Browse needs an internet connection";
+
+    /// <summary>Called by Settings after Radarr or Sonarr is connected or removed.</summary>
+    public void RefreshDownloads()
+    {
+        IsBrowseVisible = _downloads.AnyConfigured;
+        if (!IsBrowseVisible && ActiveSection == ShellSection.Browse) _ = _navigation.NavigateRootAsync<HomeViewModel>();
+    }
+
     private void ShowNotice(string text)
     {
-        if (IsScanning) return;
+        // A scan owns the pill; notices wait for it to finish (and for its result to be read) instead of being lost
+        if (IsScanning || (_waitingNotices.Count > 0 && IsScanStatusVisible))
+        {
+            if (_waitingNotices.Count < 5) _waitingNotices.Enqueue(text);
+            return;
+        }
         ScanStatusText = text;
         IsScanStatusVisible = true;
         _hideStatusTimer.Stop();
@@ -241,6 +277,9 @@ public partial class ShellViewModel : ObservableObject
 
     [RelayCommand]
     private Task GoCollections() => _navigation.NavigateRootAsync<CollectionsViewModel>();
+
+    [RelayCommand]
+    private Task GoBrowse() => _navigation.NavigateRootAsync<BrowseViewModel>();
 
     [RelayCommand]
     private Task GoSettings() => _navigation.NavigateRootAsync<SettingsViewModel>();

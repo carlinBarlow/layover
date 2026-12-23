@@ -137,6 +137,11 @@
                             <Setter TargetName="Icon" Property="Foreground" Value="{StaticResource AccentBrush}"/>
                             <Setter TargetName="Label" Property="TextElement.Foreground" Value="{StaticResource TextPrimaryBrush}"/>
                         </Trigger>
+                        <!-- Browse while offline -->
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.4"/>
+                            <Setter Property="Cursor" Value="Arrow"/>
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>

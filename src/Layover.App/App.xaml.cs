@@ -100,6 +100,7 @@ public partial class App : Application
             // Seek bar previews, made in the background while plugged in and idle
             _host.Services.GetRequiredService<TrickplayService>().Start();
             _host.Services.GetRequiredService<GamepadService>().Start();
+            _host.Services.GetRequiredService<DownloadMonitor>().Start();
 #if DEBUG
             FrameRateLog.StartIfRequested();
 #endif

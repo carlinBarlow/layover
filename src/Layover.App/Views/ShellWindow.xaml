@@ -52,6 +52,14 @@
                     <controls:NavRailButton Glyph="&#xE8F1;" Content="Collections"
                                             Command="{Binding GoCollectionsCommand}"
                                             IsActive="{Binding ActiveSection, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static vm:ShellSection.Collections}}"/>
+                    <!-- Only when Radarr or Sonarr is set up; greyed out offline. The wrapper carries the tooltip,
+                         since a disabled button shows none. -->
+                    <Border Background="Transparent" ToolTip="{Binding BrowseToolTip}" ToolTipService.ShowOnDisabled="True"
+                            Visibility="{Binding IsBrowseVisible, Converter={StaticResource BoolToVisibility}}">
+                        <controls:NavRailButton Glyph="&#xE896;" Content="Browse"
+                                                Command="{Binding GoBrowseCommand}" IsEnabled="{Binding IsOnline}"
+                                                IsActive="{Binding ActiveSection, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static vm:ShellSection.Browse}}"/>
+                    </Border>
                 </StackPanel>
             </DockPanel>
         </Border>

@@ -403,6 +403,28 @@ public sealed class LibraryReaderTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Find_by_tmdb_id_matches_the_kind_and_skips_missing_titles()
+    {
+        // Radarr's {tmdb-} folder tag and Jellyfin's [tmdbid-] tag both set the id at scan time
+        await AddMovies(@"Alpha (2001) {tmdb-11}\Alpha (2001).mkv", @"Beta (2002) {tmdb-33}\Beta (2002).mkv");
+        await AddShows(@"Show (2020) [tmdbid-11]\Season 01\Show S01E01.mkv");
+        _disk.Delete(@"Movies\Beta (2002) {tmdb-33}");
+        await _scanner.ScanAsync();
+
+        int alpha;
+        await using (var db = _db.CreateDbContext())
+            alpha = await db.Movies.Where(m => m.Title == "Alpha").Select(m => m.Id).SingleAsync();
+        Assert.Equal(alpha, await _reader.FindByTmdbIdAsync(LibraryItemKind.Movie, 11));
+        Assert.Equal((await Ids<Series>())[0], await _reader.FindByTmdbIdAsync(LibraryItemKind.Series, 11));
+        Assert.Null(await _reader.FindByTmdbIdAsync(LibraryItemKind.Movie, 33));   // missing
+        Assert.Null(await _reader.FindByTmdbIdAsync(LibraryItemKind.Series, 99));
+
+        var ids = await _reader.GetTmdbIdsAsync();
+        Assert.Equal([11], ids.Movies);
+        Assert.Equal([11], ids.Shows);
+    }
+
+    [Fact]
     public async Task Media_files_list_everything_with_availability_and_queue_flags()
     {
         await AddMovies(@"Alpha (2001)\Alpha (2001).mkv", @"Beta (2002)\Beta (2002).mkv");

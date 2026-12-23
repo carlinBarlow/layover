@@ -38,7 +38,15 @@ public interface ILibraryReader
 
     /// <summary>Every file in the library (not missing), for background work such as seek bar previews.</summary>
     Task<IReadOnlyList<MediaFileInfo>> GetMediaFilesAsync(CancellationToken ct = default);
+
+    /// <summary>The library movie or show with this TMDB id (not missing), for Browse's "In library". Null when there is none.</summary>
+    Task<int?> FindByTmdbIdAsync(LibraryItemKind kind, int tmdbId, CancellationToken ct = default);
+
+    /// <summary>TMDB ids of every movie and show in the library (not missing), for Browse's "In library" badges.</summary>
+    Task<LibraryTmdbIds> GetTmdbIdsAsync(CancellationToken ct = default);
 }
+
+public record LibraryTmdbIds(IReadOnlySet<int> Movies, IReadOnlySet<int> Shows);
 
 /// <param name="MinutesLeft">Time left across the queue: runtimes minus progress. Items with no known runtime count as 0.</param>
 public record FlightQueueInfo(IReadOnlyList<WideCardInfo> Items, int MinutesLeft);

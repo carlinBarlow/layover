@@ -1,0 +1,313 @@
+using System.Windows;
+using System.Windows.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
+using Layover.App.Messages;
+using Layover.App.Navigation;
+using Layover.App.ViewModels.Items;
+using Layover.Core;
+using Layover.Core.Downloads;
+using Layover.Core.Models;
+using Layover.Core.Services;
+using Microsoft.Extensions.Logging;
+
+namespace Layover.App.ViewModels;
+
+/// <summary>
+/// A movie or show found on Browse, with one button whose state follows Radarr or Sonarr:
+/// Download, Requested, Downloading 42%, then In library once Layover has scanned the file.
+/// </summary>
+public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
+{
+    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
+
+    private readonly IBrowseService _browse;
+    private readonly IDownloadService _downloads;
+    private readonly ILibraryReader _reader;
+    private readonly INavigationService _navigation;
+    private readonly ILogger<BrowseDetailViewModel> _log;
+    private readonly DispatcherTimer _poll = new() { Interval = PollInterval };
+    private BrowseItem? _item;
+    private BrowseDetails? _details;
+
+    public BrowseDetailViewModel(IBrowseService browse, IDownloadService downloads, ILibraryReader reader,
+                                 INavigationService navigation, ILogger<BrowseDetailViewModel> log)
+    {
+        _browse = browse;
+        _downloads = downloads;
+        _reader = reader;
+        _navigation = navigation;
+        _log = log;
+        _poll.Tick += async (_, _) => await RefreshStateAsync();
+        WeakEventManager<INavigationService, EventArgs>.AddHandler(navigation, nameof(INavigationService.Navigated), OnNavigated);
+
+        SeasonChoices =
+        [
+            new(SeasonChoice.All, "All seasons"),
+            new(SeasonChoice.First, "First season"),
+            new(SeasonChoice.Latest, "Latest season"),
+            new(SeasonChoice.Picked, "Choose seasons…"),
+        ];
+        _selectedSeasonChoice = SeasonChoices[0];
+    }
+
+    // ------------------------------------------------------------------ what's shown
+
+    [ObservableProperty] private string _title = "";
+    [ObservableProperty] private string _metaLine = "";
+    [ObservableProperty] private string? _genres;
+    [ObservableProperty] private string? _tagline;
+    [ObservableProperty] private string? _overview;
+    [ObservableProperty] private string? _posterPath;
+    [ObservableProperty] private string? _backdropPath;
+    [ObservableProperty] private bool _isShow;
+    [ObservableProperty] private bool _isLoading = true;
+
+    /// <summary>The page couldn't load (offline, or TMDB lost the title).</summary>
+    [ObservableProperty] private string? _loadError;
+
+    public string PlaceholderGlyph => IsShow ? "\uE7F4" : "\uE8B2";
+
+    public IReadOnlyList<SeasonChoiceOption> SeasonChoices { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowSeasonPicker))]
+    [NotifyCanExecuteChangedFor(nameof(RequestCommand))]
+    private SeasonChoiceOption _selectedSeasonChoice;
+
+    public IReadOnlyList<SeasonOptionViewModel> Seasons { get; private set; } = [];
+
+    public bool ShowSeasonPicker => CanRequest && IsShow && SelectedSeasonChoice.Choice == SeasonChoice.Picked;
+
+    // ------------------------------------------------------------------ state
+
+    /// <summary>The matching library movie or show, once Layover has it.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsInLibrary), nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(ShowRequestButton))]
+    [NotifyCanExecuteChangedFor(nameof(RequestCommand))]
+    private int? _libraryId;
+
+    public bool IsInLibrary => LibraryId is not null;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(StateText), nameof(IsDownloading), nameof(ShowRequestButton))]
+    [NotifyCanExecuteChangedFor(nameof(RequestCommand))]
+    private DownloadStatus _status = DownloadStatus.None;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice))]
+    [NotifyCanExecuteChangedFor(nameof(RequestCommand))]
+    private bool _isBusy;
+
+    /// <summary>Radarr or Sonarr (whichever this title needs) is set up and answered.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(ShowRequestButton))]
+    [NotifyCanExecuteChangedFor(nameof(RequestCommand))]
+    private bool _isAppReady;
+
+    /// <summary>Under the button: errors, "Waiting for a release", "4 of 10 episodes".</summary>
+    [ObservableProperty]
+    private string? _stateDetail;
+
+    public bool CanRequest => IsAppReady && !IsInLibrary && !IsBusy && Status.State == RequestState.NotRequested;
+    public bool ShowSeasonChoice => IsShow && CanRequest;
+
+    /// <summary>
+    /// The download button: hidden once the title is in the library, except while a show is still downloading
+    /// more episodes. Disabled (showing the state) once requested.
+    /// </summary>
+    public bool ShowRequestButton => IsAppReady && (!IsInLibrary || Status.State == RequestState.Downloading);
+    public bool IsDownloading => Status.State == RequestState.Downloading;
+
+    /// <summary>The button text: Download, Requested, Downloading 42%, Downloaded.</summary>
+    public string StateText => IsBusy && Status.State == RequestState.NotRequested ? "Requesting…" : ArrRules.Describe(Status);
+
+    private string AppName => ArrRules.Name(IsShow ? ArrApp.Sonarr : ArrApp.Radarr);
+
+    // ------------------------------------------------------------------ loading
+
+    public async Task OnNavigatedToAsync(object? parameter)
+    {
+        if (parameter is not BrowseItem item) return;
+        _item = item;
+        IsShow = item.Kind == BrowseKind.Show;
+        OnPropertyChanged(nameof(PlaceholderGlyph));
+        Title = item.Title;
+        Overview = item.Overview;
+        MetaLine = item.Year?.ToString() ?? "";
+        _ = LoadPosterAsync(item.PosterPath);
+
+        try
+        {
+            _details = await _browse.GetDetailsAsync(item.Kind, item.TmdbId);
+        }
+        catch (Exception ex)
+        {
+            _log.LogInformation("Browse details failed: {Reason}", ex.Message);
+        }
+        IsLoading = false;
+
+        if (_details is null)
+        {
+            LoadError = "Couldn't load the details from TMDB. Check your internet connection.";
+        }
+        else
+        {
+            Show(_details);
+        }
+
+        await RefreshStateAsync();
+        if (_navigation.Current == this) _poll.Start();
+    }
+
+    private void Show(BrowseDetails d)
+    {
+        Title = d.Title;
+        Tagline = d.Tagline;
+        Overview = d.Overview ?? Overview;
+        Genres = d.Genres.Count > 0 ? string.Join(", ", d.Genres) : null;
+
+        var seasons = d.Seasons?.Where(s => s.Number > 0).ToList() ?? [];
+        MetaLine = DisplayText.JoinParts(
+            d.Year?.ToString(),
+            DisplayText.Runtime(d.RuntimeMinutes),
+            IsShow && seasons.Count > 0 ? ShellViewModel.Count(seasons.Count, "season") : null,
+            d.Certification,
+            DisplayText.Rating(d.Rating));
+
+        Seasons = (d.Seasons ?? []).Select(s => new SeasonOptionViewModel(s)).ToList();
+        OnPropertyChanged(nameof(Seasons));
+        if (d.PosterPath != _item?.PosterPath) _ = LoadPosterAsync(d.PosterPath);
+        _ = LoadBackdropAsync(d.BackdropPath);
+    }
+
+    private async Task LoadPosterAsync(string? path)
+    {
+        if (_item is null || path is null) return;
+        try { PosterPath = await _browse.GetPosterAsync(_item.Kind, _item.TmdbId, path) ?? PosterPath; }
+        catch (Exception ex) { _log.LogDebug("Browse poster failed: {Reason}", ex.Message); }
+    }
+
+    private async Task LoadBackdropAsync(string? path)
+    {
+        if (_item is null || path is null) return;
+        try { BackdropPath = await _browse.GetBackdropAsync(_item.Kind, _item.TmdbId, path); }
+        catch (Exception ex) { _log.LogDebug("Browse backdrop failed: {Reason}", ex.Message); }
+    }
+
+    private void OnNavigated(object? sender, EventArgs e)
+    {
+        if (_navigation.Current == this && _item is not null)
+        {
+            _poll.Start();
+            _ = RefreshStateAsync();
+        }
+        else _poll.Stop();
+    }
+
+    /// <summary>Checks the library first (that's the end state), then asks Radarr or Sonarr.</summary>
+    private async Task RefreshStateAsync()
+    {
+        if (_item is null) return;
+        var kind = IsShow ? LibraryItemKind.Series : LibraryItemKind.Movie;
+        try { LibraryId = await _reader.FindByTmdbIdAsync(kind, _item.TmdbId); }
+        catch (Exception ex) { _log.LogDebug("Library lookup failed: {Reason}", ex.Message); }
+
+        if (IsInLibrary)
+        {
+            // A show can be in the library and still be downloading more seasons; keep showing that
+            StateDetail = null;
+            if (!IsShow) { _poll.Stop(); return; }
+        }
+
+        var app = IsShow ? ArrApp.Sonarr : ArrApp.Radarr;
+        if (!_downloads.IsConfigured(app))
+        {
+            IsAppReady = false;
+            StateDetail = IsInLibrary ? null : $"Set up {AppName} in Settings, under Downloads, to download {(IsShow ? "shows" : "movies")}.";
+            return;
+        }
+        if (IsShow && _details is { TvdbId: null })
+        {
+            IsAppReady = false;
+            StateDetail = IsInLibrary ? null : "TMDB doesn't list this show on TheTVDB, which Sonarr needs, so it can't be requested.";
+            return;
+        }
+        if (_details is null) return;
+
+        try
+        {
+            Status = IsShow
+                ? await _downloads.GetSeriesStatusAsync(_details.TvdbId!.Value)
+                : await _downloads.GetMovieStatusAsync(_item.TmdbId);
+            IsAppReady = true;
+            if (!IsInLibrary)
+                StateDetail = Status.State switch
+                {
+                    RequestState.Downloaded => $"{AppName} has it. It shows up in your library after the next scan.",
+                    _ => Status.Detail,
+                };
+            else if (IsShow && Status.State == RequestState.Downloading)
+                StateDetail = Status.Detail;
+        }
+        catch (ArrException ex)
+        {
+            IsAppReady = false;
+            StateDetail = ex.Message;
+        }
+    }
+
+    // ------------------------------------------------------------------ actions
+
+    [RelayCommand(CanExecute = nameof(CanRequest))]
+    private async Task Request()
+    {
+        if (_item is null || _details is null) return;
+        IsBusy = true;
+        OnPropertyChanged(nameof(StateText));
+        StateDetail = null;
+        try
+        {
+            AddOutcome outcome;
+            if (IsShow)
+            {
+                var picked = Seasons.Where(s => s.IsChecked).Select(s => s.Number).ToList();
+                if (SelectedSeasonChoice.Choice == SeasonChoice.Picked && picked.Count == 0)
+                {
+                    StateDetail = "Tick at least one season.";
+                    return;
+                }
+                outcome = await _downloads.AddSeriesAsync(_details.TvdbId!.Value, SelectedSeasonChoice.Choice, picked);
+            }
+            else outcome = await _downloads.AddMovieAsync(_item.TmdbId);
+
+            if (outcome.Ok)
+            {
+                WeakReferenceMessenger.Default.Send(new NoticeMessage(outcome.Result == AddResult.Added
+                    ? $"Requested {_details.Title}"
+                    : $"{_details.Title} was already requested"));
+                await RefreshStateAsync();
+                _poll.Start();
+            }
+            else StateDetail = outcome.Message;
+        }
+        catch (ArrException ex)
+        {
+            StateDetail = ex.Message;
+        }
+        finally
+        {
+            IsBusy = false;
+            OnPropertyChanged(nameof(StateText));
+        }
+    }
+
+    [RelayCommand]
+    private Task OpenInLibrary() => LibraryId switch
+    {
+        { } id when IsShow => _navigation.NavigateToAsync<SeriesDetailViewModel>(id),
+        { } id => _navigation.NavigateToAsync<MovieDetailViewModel>(id),
+        _ => Task.CompletedTask,
+    };
+}

@@ -400,6 +400,24 @@ public sealed class LibraryReader(IDbContextFactory<LayoverDbContext> dbFactory)
 
     // ------------------------------------------------------------------ search
 
+    public async Task<int?> FindByTmdbIdAsync(LibraryItemKind kind, int tmdbId, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return kind == LibraryItemKind.Movie
+            ? await db.Movies.AsNoTracking().Where(m => m.TmdbId == tmdbId && !m.IsMissing)
+                .OrderBy(m => m.Id).Select(m => (int?)m.Id).FirstOrDefaultAsync(ct)
+            : await db.Series.AsNoTracking().Where(s => s.TmdbId == tmdbId && !s.IsMissing)
+                .OrderBy(s => s.Id).Select(s => (int?)s.Id).FirstOrDefaultAsync(ct);
+    }
+
+    public async Task<LibraryTmdbIds> GetTmdbIdsAsync(CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var movies = await db.Movies.AsNoTracking().Where(m => m.TmdbId != null && !m.IsMissing).Select(m => m.TmdbId!.Value).ToListAsync(ct);
+        var shows = await db.Series.AsNoTracking().Where(s => s.TmdbId != null && !s.IsMissing).Select(s => s.TmdbId!.Value).ToListAsync(ct);
+        return new LibraryTmdbIds(movies.ToHashSet(), shows.ToHashSet());
+    }
+
     public async Task<IReadOnlyList<SearchEntry>> GetSearchEntriesAsync(CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);

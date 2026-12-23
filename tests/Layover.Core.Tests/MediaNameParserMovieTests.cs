@@ -56,12 +56,27 @@ public class MediaNameParserMovieTests
     [InlineData("The Matrix (1999) [tmdbid-603]", "The Matrix", 1999, 603)]
     [InlineData("[tmdbid-1044] Planet Earth (2006)", "Planet Earth", 2006, 1044)]
     [InlineData("Planet Earth (2006) [TMDBID-1044]", "Planet Earth", 2006, 1044)]
+    [InlineData("Inception (2010) {tmdb-27205}", "Inception", 2010, 27205)]            // Radarr's {tmdb-} style
+    [InlineData("Inception (2010) [tmdb-27205]", "Inception", 2010, 27205)]
+    [InlineData("Inception (2010) {tmdbid-27205}", "Inception", 2010, 27205)]
+    [InlineData("Inception (2010) {imdb-tt1375666} {tmdb-27205}", "Inception", 2010, 27205)]
+    [InlineData("Breaking Bad (2008) [tvdbid-81189] [tmdbid-1396]", "Breaking Bad", 2008, 1396)]
     public void Reads_tmdbid_tag(string name, string title, int year, int tmdbId)
     {
         var info = MediaNameParser.ParseMovie(name);
         Assert.Equal(title, info.Title);
         Assert.Equal(year, info.Year);
         Assert.Equal(tmdbId, info.TmdbId);
+    }
+
+    [Theory]
+    [InlineData("Breaking Bad (2008) {tvdb-81189}", "Breaking Bad", 2008)]
+    [InlineData("Inception (2010) [imdbid-tt1375666]", "Inception", 2010)]
+    [InlineData("{imdb-tt1375666} Inception (2010)", "Inception", 2010)]
+    public void Other_id_tags_are_ignored(string name, string title, int year)
+    {
+        var info = MediaNameParser.ParseMovie(name);
+        Assert.Equal((title, year, (int?)null), (info.Title, info.Year, info.TmdbId));
     }
 
     [Theory]

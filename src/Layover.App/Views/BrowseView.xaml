@@ -1,0 +1,95 @@
+<UserControl x:Class="Layover.App.Views.BrowseView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Layover.App.Controls">
+    <Grid>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+            <!-- Rows are inset by 32 and cards carry an 8 margin, so card edges line up with the 40 page margin -->
+            <StackPanel Margin="32,32,24,16">
+                <Grid Margin="8,0,8,20">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Browse" Style="{StaticResource PageTitle}" VerticalAlignment="Center"/>
+                    <Grid Grid.Column="1" HorizontalAlignment="Right" Width="380" Margin="24,0,0,0" VerticalAlignment="Center">
+                        <TextBox x:Name="SearchBox" Style="{StaticResource SearchBox}" Tag="{Binding SearchPlaceholder}"
+                                 Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="Search TMDB">
+                            <TextBox.InputBindings>
+                                <KeyBinding Key="Enter" Command="{Binding SearchNowCommand}"/>
+                                <KeyBinding Key="Escape" Command="{Binding ClearSearchCommand}"/>
+                            </TextBox.InputBindings>
+                        </TextBox>
+                        <Button Style="{StaticResource IconButton}" Content="&#xE711;" HorizontalAlignment="Right" Width="32" Height="32"
+                                Margin="0,0,3,0" FontSize="11" ToolTip="Clear search" AutomationProperties.Name="Clear search"
+                                Command="{Binding ClearSearchCommand}"
+                                Visibility="{Binding IsSearchMode, Converter={StaticResource BoolToVisibility}}"/>
+                    </Grid>
+                </Grid>
+
+                <!-- What Radarr and Sonarr are working on; refreshed every few seconds while this page is open -->
+                <StackPanel Margin="0,0,0,20">
+                    <StackPanel.Style>
+                        <Style TargetType="StackPanel">
+                            <Setter Property="Visibility" Value="Visible"/>
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding HasQueue}" Value="False"/>
+                                        <Condition Binding="{Binding QueueMessage}" Value="{x:Null}"/>
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </StackPanel.Style>
+                    <TextBlock Text="Downloading" Style="{StaticResource SectionTitle}" Margin="8,0,0,10"/>
+                    <TextBlock Text="{Binding QueueMessage}" Style="{StaticResource MetaText}" Margin="8,0,0,10" TextWrapping="Wrap"
+                               Visibility="{Binding QueueMessage, Converter={StaticResource NotEmptyToVisibility}}"/>
+                    <ItemsControl ItemsSource="{Binding Queue}" ItemTemplate="{StaticResource QueueLineTemplate}" Focusable="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                </StackPanel>
+
+                <!-- Lists -->
+                <TextBlock Text="Loading…" Style="{StaticResource MetaText}" Margin="8,0,0,0"
+                           Visibility="{Binding IsLoading, Converter={StaticResource BoolToVisibility}}"/>
+                <ItemsControl ItemsSource="{Binding Rows}" Focusable="False"
+                              Visibility="{Binding ShowRows, Converter={StaticResource BoolToVisibility}}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <controls:PosterRow Title="{Binding Title}" ItemsSource="{Binding Items}"
+                                                ItemTemplate="{StaticResource BrowseCardTemplate}"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- Search results -->
+                <StackPanel Visibility="{Binding IsSearchMode, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Text="{Binding SearchStatus}" Style="{StaticResource MetaText}" Margin="8,0,0,8"
+                               Visibility="{Binding SearchStatus, Converter={StaticResource NotEmptyToVisibility}}"/>
+                    <ItemsControl ItemsSource="{Binding SearchResults}" ItemTemplate="{StaticResource BrowseCardTemplate}" Focusable="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                </StackPanel>
+
+                <!-- TMDB's terms ask for credit wherever their data is shown -->
+                <TextBlock Style="{StaticResource CaptionText}" Margin="8,16,0,0"
+                           Text="Titles, posters and details come from TMDB."/>
+            </StackPanel>
+        </ScrollViewer>
+
+        <controls:EmptyState Margin="40,96,40,32" Glyph="&#xE774;" Title="Browse isn't available"
+                             Message="{Binding ErrorMessage}" ActionText="Try again" ActionCommand="{Binding RetryCommand}"
+                             Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}"/>
+    </Grid>
+</UserControl>

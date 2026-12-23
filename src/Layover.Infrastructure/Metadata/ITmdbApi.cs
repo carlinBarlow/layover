@@ -30,6 +30,18 @@ public interface ITmdbApi
     Task<TmdbSeasonDetails?> GetSeasonAsync(int showTmdbId, int seasonNumber, CancellationToken ct);
 }
 
+/// <summary>TMDB's lists and search for the Browse page. Implemented by <see cref="TmdbApi"/>.</summary>
+public interface ITmdbBrowseApi
+{
+    Task<IReadOnlyList<Core.Services.BrowseItem>> GetListAsync(Core.Services.BrowseList list, int page, CancellationToken ct);
+
+    /// <summary>Movies and shows only; people are dropped.</summary>
+    Task<IReadOnlyList<Core.Services.BrowseItem>> SearchAsync(string query, int page, CancellationToken ct);
+
+    /// <summary>A show with its seasons and TheTVDB id (which Sonarr needs). Null when TMDB has no such show.</summary>
+    Task<Core.Services.BrowseDetails?> GetShowDetailsAsync(int tmdbId, CancellationToken ct);
+}
+
 /// <param name="Title">Movie title or show name.</param>
 public record TmdbSearchResult(int Id, string Title, string? OriginalTitle, int? Year, string? Overview, string? PosterPath);
 

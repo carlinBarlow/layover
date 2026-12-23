@@ -1,0 +1,41 @@
+using Layover.Core.Downloads;
+
+namespace Layover.Core.Services;
+
+/// <summary>
+/// Hands download requests to Radarr (movies) and Sonarr (shows) running on this PC, and reads back their
+/// progress. Layover never downloads anything itself; Radarr and Sonarr save into a library folder and the
+/// folder watcher picks the file up.
+/// </summary>
+/// <remarks>Network failures throw <see cref="ArrException"/> with a message for the user.</remarks>
+public interface IDownloadService
+{
+    /// <summary>True when an API key is saved for this app.</summary>
+    bool IsConfigured(ArrApp app);
+
+    /// <summary>True when Radarr or Sonarr is set up, which is when Browse shows.</summary>
+    bool AnyConfigured { get; }
+
+    /// <summary>Checks an address and key. Never throws for network problems; the result says what went wrong.</summary>
+    /// <param name="apiKey">A key typed but not saved yet; null uses the saved key.</param>
+    Task<ArrConnection> TestConnectionAsync(ArrApp app, string url, string? apiKey, CancellationToken ct = default);
+
+    /// <summary>Quality profiles, root folders and the folder naming format.</summary>
+    Task<ArrOptions> GetOptionsAsync(ArrApp app, CancellationToken ct = default);
+
+    Task<DownloadStatus> GetMovieStatusAsync(int tmdbId, CancellationToken ct = default);
+    Task<DownloadStatus> GetSeriesStatusAsync(int tvdbId, CancellationToken ct = default);
+
+    /// <summary>Adds a movie to Radarr and starts a search for it.</summary>
+    Task<AddOutcome> AddMovieAsync(int tmdbId, CancellationToken ct = default);
+
+    /// <summary>Adds a show to Sonarr, monitoring the chosen seasons, and searches for their episodes.</summary>
+    /// <param name="tvdbId">Sonarr finds shows by TheTVDB id; TMDB gives it in a show's external ids.</param>
+    Task<AddOutcome> AddSeriesAsync(int tvdbId, SeasonChoice seasons, IReadOnlyList<int>? picked = null, CancellationToken ct = default);
+
+    /// <summary>Everything downloading or waiting, from both apps (an app that isn't set up is skipped).</summary>
+    Task<IReadOnlyList<QueueItem>> GetQueueAsync(CancellationToken ct = default);
+
+    /// <summary>Downloads moved into the library since a time, newest first.</summary>
+    Task<IReadOnlyList<ImportedItem>> GetImportsSinceAsync(DateTime sinceUtc, CancellationToken ct = default);
+}
