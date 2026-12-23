@@ -376,10 +376,13 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
     {
         if (_item is null || _details is null) return;
         var downloading = Status.State == RequestState.Downloading;
-        var keep = IsShow ? "Episodes already in your library stay." : "Nothing in your library is deleted.";
-        if (!_dialogs.Confirm("Cancel request",
-                $"Remove {_details.Title} from {AppName}?{(downloading ? " Its download stops and the partial file is deleted." : "")} {keep}"))
-            return;
+        var question = IsShow && IsInLibrary
+            ? $"Stop the seasons of {_details.Title} that haven't finished downloading?" +
+              $"{(downloading ? " Downloads in progress stop and their partial files are deleted." : "")}" +
+              " Episodes already in your library stay, and you can ask for those seasons again later."
+            : $"Remove {_details.Title} from {AppName}?{(downloading ? " Its download stops and the partial file is deleted." : "")}" +
+              $" {(IsShow ? "Episodes already in your library stay." : "Nothing in your library is deleted.")}";
+        if (!_dialogs.Confirm("Cancel request", question)) return;
 
         IsBusy = true;
         StateDetail = null;
@@ -388,9 +391,15 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
             var outcome = IsShow
                 ? await _downloads.CancelSeriesAsync(_details.TvdbId!.Value)
                 : await _downloads.CancelMovieAsync(_item.TmdbId);
-            WeakReferenceMessenger.Default.Send(new NoticeMessage(outcome.Cancelled
-                ? $"Cancelled {_details.Title}"
-                : $"{_details.Title} wasn't in {AppName}"));
+            WeakReferenceMessenger.Default.Send(new NoticeMessage(outcome switch
+            {
+                { Cancelled: false } => $"{_details.Title} wasn't in {AppName}",
+                { SeasonsStopped: [0] } => $"Stopped the specials of {_details.Title}",
+                { SeasonsStopped: [var only] } => $"Stopped season {only} of {_details.Title}",
+                { SeasonsStopped: [] } => $"Stopped the downloads of {_details.Title}",
+                { SeasonsStopped.Count: var n } => $"Stopped {n} seasons of {_details.Title}",
+                _ => $"Cancelled {_details.Title}",
+            }));
             await RefreshStateAsync();
         }
         catch (ArrException ex)

@@ -262,14 +262,41 @@ public sealed class DownloadService(ISettingsService settings, ILibraryFolderSer
     {
         if (!IsConfigured(ArrApp.Sonarr)) return new(false, 0);
         var client = Client(ArrApp.Sonarr);
-        if ((await client.GetAsync($"series?tvdbId={tvdbId}", ct) as JsonArray)?.FirstOrDefault() is not { } series
+        if ((await client.GetAsync($"series?tvdbId={tvdbId}", ct) as JsonArray)?.FirstOrDefault() is not JsonObject series
             || Int(series, "id") is not { } id)
             return new(false, 0);
 
+        // Anything in the queue isn't finished, so it belongs to a season being stopped
         var stopped = await StopDownloadsAsync(client, $"queue/details?seriesId={id}", ct);
-        await client.DeleteAsync($"series/{id}?deleteFiles=false&addImportListExclusion=false", ct);
-        log.LogInformation("Cancelled the Sonarr request for TVDB show {TvdbId} ({Stopped} download(s) stopped)", tvdbId, stopped);
-        return new(true, stopped);
+
+        if ((Int(series["statistics"], "episodeFileCount") ?? 0) == 0)
+        {
+            await client.DeleteAsync($"series/{id}?deleteFiles=false&addImportListExclusion=false", ct);
+            log.LogInformation("Cancelled the Sonarr request for TVDB show {TvdbId} ({Stopped} download(s) stopped)", tvdbId, stopped);
+            return new(true, stopped);
+        }
+
+        // Some of it is downloaded: keep the series (Sonarr looks after those files) and switch off only the
+        // seasons that aren't finished. Sonarr unmonitors their episodes to match.
+        var unfinished = new List<int>();
+        foreach (var season in (series["seasons"] as JsonArray ?? []).OfType<JsonObject>())
+        {
+            if (!Bool(season, "monitored") || IsFinished(season) || Int(season, "seasonNumber") is not { } n) continue;
+            season["monitored"] = false;
+            unfinished.Add(n);
+        }
+        if (unfinished.Count > 0) await client.PutAsync($"series/{id}", series, ct);
+        log.LogInformation("Stopped seasons {Seasons} of TVDB show {TvdbId} in Sonarr ({Stopped} download(s) stopped)",
+                           string.Join(", ", unfinished), tvdbId, stopped);
+        return new(true, stopped, unfinished);
+    }
+
+    /// <summary>Every monitored episode that has aired has a file (a season with none aired yet isn't finished).</summary>
+    private static bool IsFinished(JsonNode season)
+    {
+        var stats = season["statistics"];
+        var wanted = Int(stats, "episodeCount") ?? 0;
+        return wanted > 0 && (Int(stats, "episodeFileCount") ?? 0) >= wanted;
     }
 
     /// <summary>

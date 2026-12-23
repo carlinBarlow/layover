@@ -45,7 +45,11 @@ public interface IDownloadService
     /// </summary>
     Task<CancelOutcome> CancelMovieAsync(int tmdbId, CancellationToken ct = default);
 
-    /// <summary>Takes a show back out of Sonarr, the same way. Episodes already in the library stay.</summary>
+    /// <summary>
+    /// Stops a show's downloads. With nothing downloaded yet, the show is taken back out of Sonarr like a movie.
+    /// Once some episodes are downloaded, it stays in Sonarr and only its unfinished seasons are switched off
+    /// (see <see cref="CancelOutcome.SeasonsStopped"/>). Episodes already in the library always stay.
+    /// </summary>
     Task<CancelOutcome> CancelSeriesAsync(int tvdbId, CancellationToken ct = default);
 
     /// <summary>Everything downloading or waiting, from both apps (an app that isn't set up is skipped).</summary>

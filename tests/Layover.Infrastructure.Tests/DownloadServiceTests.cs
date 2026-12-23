@@ -497,6 +497,51 @@ public class DownloadServiceTests
     }
 
     [Fact]
+    public async Task Cancel_partly_downloaded_series_keeps_it_and_stops_only_unfinished_seasons()
+    {
+        // Season 1 finished, season 2 half done, season 3 not aired yet, specials never wanted
+        _arr.On("GET", ":8989/api/v3/series?tvdbId=121361", """
+            [{"id":5,"title":"Game of Thrones","qualityProfileId":4,"statistics":{"episodeFileCount":15},
+              "seasons":[{"seasonNumber":0,"monitored":false,"statistics":{"episodeFileCount":0,"episodeCount":0}},
+                         {"seasonNumber":1,"monitored":true,"statistics":{"episodeFileCount":10,"episodeCount":10}},
+                         {"seasonNumber":2,"monitored":true,"statistics":{"episodeFileCount":5,"episodeCount":10}},
+                         {"seasonNumber":3,"monitored":true,"statistics":{"episodeFileCount":0,"episodeCount":0}}]}]
+            """);
+        _arr.On("GET", ":8989/api/v3/queue/details?seriesId=5", """[{"id":7},{"id":8}]""");
+        _arr.On("DELETE", ":8989/api/v3/queue/7?removeFromClient=true&blocklist=false", "");
+        _arr.On("DELETE", ":8989/api/v3/queue/8?removeFromClient=true&blocklist=false", "");
+        _arr.On("PUT", ":8989/api/v3/series/5", "{}");
+
+        var outcome = await _service.CancelSeriesAsync(121361);
+
+        Assert.True(outcome.Cancelled);
+        Assert.Equal(2, outcome.DownloadsStopped);
+        Assert.Equal([2, 3], outcome.SeasonsStopped!);
+        Assert.DoesNotContain(_arr.Requests, r => r.Method == "DELETE" && r.Url.Contains("/series/"));   // the show stays
+        var put = _arr.Requests.Single(r => r.Method == "PUT").Json!;
+        var monitored = put["seasons"]!.AsArray().ToDictionary(s => (int)s!["seasonNumber"]!, s => (bool)s!["monitored"]!);
+        Assert.Equal(new Dictionary<int, bool> { [0] = false, [1] = true, [2] = false, [3] = false }, monitored);
+        Assert.Equal(4, (int)put["qualityProfileId"]!);
+    }
+
+    [Fact]
+    public async Task Cancel_series_with_only_finished_seasons_left_just_stops_downloads()
+    {
+        _arr.On("GET", ":8989/api/v3/series?tvdbId=121361", """
+            [{"id":5,"statistics":{"episodeFileCount":10},
+              "seasons":[{"seasonNumber":1,"monitored":true,"statistics":{"episodeFileCount":10,"episodeCount":10}}]}]
+            """);
+        _arr.On("GET", ":8989/api/v3/queue/details?seriesId=5", """[{"id":7}]""");
+        _arr.On("DELETE", ":8989/api/v3/queue/7?removeFromClient=true&blocklist=false", "");
+
+        var outcome = await _service.CancelSeriesAsync(121361);
+
+        Assert.Equal((true, 1), (outcome.Cancelled, outcome.DownloadsStopped));
+        Assert.Empty(outcome.SeasonsStopped!);
+        Assert.DoesNotContain(_arr.Requests, r => r.Method == "PUT" || (r.Method == "DELETE" && r.Url.Contains("/series/")));
+    }
+
+    [Fact]
     public async Task Cancel_without_the_app_set_up_does_nothing()
     {
         _settings.Current.RadarrApiKey = null;
