@@ -28,15 +28,18 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
     private readonly ILibraryReader _reader;
     private readonly INavigationService _navigation;
     private readonly IDialogService _dialogs;
+    private readonly ISettingsService _settings;
     private readonly ILogger<BrowseDetailViewModel> _log;
     private readonly DispatcherTimer _poll = new() { Interval = PollInterval };
     private BrowseItem? _item;
     private BrowseDetails? _details;
 
     public BrowseDetailViewModel(IBrowseService browse, IDownloadService downloads, ILibraryReader reader,
-                                 INavigationService navigation, IDialogService dialogs, ILogger<BrowseDetailViewModel> log)
+                                 INavigationService navigation, IDialogService dialogs, ISettingsService settings,
+                                 ILogger<BrowseDetailViewModel> log)
     {
         _dialogs = dialogs;
+        _settings = settings;
         _browse = browse;
         _downloads = downloads;
         _reader = reader;
@@ -89,24 +92,111 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
 
     public bool CanRequestMore => IsAppReady && IsShow && MoreSeasons.HasOptions;
 
+    // ------------------------------------------------------------------ profile and languages
+
+    /// <summary>Radarr's or Sonarr's quality profiles, loaded once the app answers.</summary>
+    [ObservableProperty]
+    private IReadOnlyList<ArrProfile> _profiles = [];
+
+    /// <summary>
+    /// The profile this request uses: "Layover Korean" for a Korean title when the language rules are set up,
+    /// otherwise the one chosen in Settings.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ProfileNote))]
+    private ArrProfile? _selectedProfile;
+
+    public bool HasProfiles => Profiles.Count > 1;
+
+    /// <summary>Picked before downloading; once requested, the profile is Radarr's or Sonarr's business.</summary>
+    public bool ShowProfileChoice => HasProfiles && CanRequest;
+    public bool ShowProfileNote => CanRequest && ProfileNote is not null;
+
+    protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.PropertyName is nameof(CanRequest) or nameof(Profiles) or nameof(ProfileNote))
+        {
+            base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(ShowProfileChoice)));
+            base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(ShowProfileNote)));
+        }
+    }
+
+    /// <summary>"Korean audio, English subtitles" when a Layover language profile is picked.</summary>
+    public string? ProfileNote =>
+        SelectedProfile is { } p && LanguageRules.ProfileLanguages.FirstOrDefault(l => LanguageRules.ProfileName(l) == p.Name) is { } language
+            ? "Prefers " + DownloadLanguage.Describe(language, _settings.Current.DownloadAudio, _settings.Current.DownloadSubtitleLanguage)
+            : _details is not null && DownloadLanguage.ProfileLanguage(_details.OriginalLanguage) is { } wanted
+                ? $"Tip: set up language rules in Settings, under Downloads, to prefer the right audio and subtitles for {ReleaseLanguageHints.NameOf(wanted)} titles."
+                : null;
+
+    private RequestOptions Options => new(SelectedProfile?.Id,
+        Anime: IsShow && _details is not null && DownloadLanguage.UseAnimeType(_details.OriginalLanguage, _details.IsAnimation));
+
+    private async Task LoadProfilesAsync()
+    {
+        if (Profiles.Count > 0 || _details is null) return;
+        var app = IsShow ? ArrApp.Sonarr : ArrApp.Radarr;
+        try
+        {
+            var options = await _downloads.GetOptionsAsync(app);
+            var s = _settings.Current;
+            var saved = ArrRules.PickProfile(options.Profiles, app == ArrApp.Radarr ? s.RadarrQualityProfileId : s.SonarrQualityProfileId);
+            var language = DownloadLanguage.ProfileLanguage(_details.OriginalLanguage);
+            var ours = language is null ? null : options.Profiles.FirstOrDefault(p => p.Name == LanguageRules.ProfileName(language));
+            Profiles = options.Profiles;
+            SelectedProfile = ours ?? saved;
+            OnPropertyChanged(nameof(HasProfiles));
+        }
+        catch (ArrException ex)
+        {
+            _log.LogDebug("Loading profiles for Browse failed: {Reason}", ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Opens the release list to pick one by hand: useful when the automatic pick keeps arriving with the wrong
+    /// subtitles. The title is added to Radarr or Sonarr first if needed, without searching.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanChooseRelease))]
+    private async Task ChooseRelease()
+    {
+        if (_item is null || _details is null) return;
+        var app = IsShow ? ArrApp.Sonarr : ArrApp.Radarr;
+        var id = IsShow ? _details.TvdbId!.Value : _item.TmdbId;
+        var seasons = IsShow
+            ? (_details.Seasons ?? []).OrderBy(s => s.Number == 0).ThenBy(s => s.Number)
+                .Select(s => new ReleaseSeasonOption(s.Number, new SeasonOptionViewModel(s).Label)).ToList()
+            : null;
+        if (_dialogs.ChooseRelease(app, id, _details.Title, seasons, Options) is { } message)
+        {
+            WeakReferenceMessenger.Default.Send(new NoticeMessage(message));
+            await RefreshStateAsync();
+            _poll.Start();
+        }
+        else await RefreshStateAsync();   // searching may have added the title quietly
+    }
+
+    private bool CanChooseRelease() => IsAppReady && !IsBusy && (!IsInLibrary || IsShow);
+
     // ------------------------------------------------------------------ state
 
     /// <summary>The matching library movie or show, once Layover has it.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsInLibrary), nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(ShowRequestButton), nameof(CanCancel))]
-    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand), nameof(ChooseReleaseCommand))]
     private int? _libraryId;
 
     public bool IsInLibrary => LibraryId is not null;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(StateText), nameof(IsDownloading), nameof(ShowRequestButton), nameof(CanCancel), nameof(CanRequestMore))]
-    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand), nameof(ChooseReleaseCommand))]
     private DownloadStatus _status = DownloadStatus.None;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(CanCancel), nameof(StateText), nameof(CanRequestMore))]
-    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand), nameof(ChooseReleaseCommand))]
     private bool _isBusy;
 
     /// <summary>A request (not a cancel) is on its way, for the "Requesting…" wording.</summary>
@@ -115,7 +205,7 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
     /// <summary>Radarr or Sonarr (whichever this title needs) is set up and answered.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(ShowRequestButton), nameof(CanCancel), nameof(CanRequestMore))]
-    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand), nameof(ChooseReleaseCommand))]
     private bool _isAppReady;
 
     /// <summary>Under the button: errors, "Waiting for a release", "4 of 10 episodes".</summary>
@@ -281,6 +371,7 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
                 ? await _downloads.GetSeriesStatusAsync(_details.TvdbId!.Value)
                 : await _downloads.GetMovieStatusAsync(_item.TmdbId);
             IsAppReady = true;
+            _ = LoadProfilesAsync();
             if (!IsInLibrary)
                 StateDetail = Status.State switch
                 {
@@ -317,9 +408,9 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
                     StateDetail = "Tick at least one season.";
                     return;
                 }
-                outcome = await _downloads.AddSeriesAsync(_details.TvdbId!.Value, SelectedSeasonChoice.Choice, picked);
+                outcome = await _downloads.AddSeriesAsync(_details.TvdbId!.Value, SelectedSeasonChoice.Choice, picked, Options);
             }
-            else outcome = await _downloads.AddMovieAsync(_item.TmdbId);
+            else outcome = await _downloads.AddMovieAsync(_item.TmdbId, Options);
 
             if (outcome.Ok)
             {

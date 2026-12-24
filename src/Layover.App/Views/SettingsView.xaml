@@ -253,6 +253,39 @@
                        Text="Optional. Connect Radarr and Sonarr running on this PC to find new movies and shows on Browse. They do the downloading and save into your library folders; Layover picks the files up from there."/>
             <Border Style="{StaticResource Card}">
                 <StackPanel>
+                    <!-- What downloads should come with; used by the language rules and the check after import -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Download audio" Style="{StaticResource BodyText}"/>
+                            <TextBlock Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                       Text="For anime, k-drama and Chinese titles, the audio new downloads should have."/>
+                        </StackPanel>
+                        <ComboBox Grid.Column="1" Margin="24,0,0,0" MinWidth="220" MaxWidth="380" VerticalAlignment="Center"
+                                  ItemsSource="{Binding DownloadAudioOptions}" SelectedItem="{Binding SelectedDownloadAudio}"
+                                  AutomationProperties.Name="Download audio"/>
+                    </Grid>
+                    <Grid Margin="0,16,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Download subtitles" Style="{StaticResource BodyText}"/>
+                            <TextBlock Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                       Text="Releases with these subtitles are preferred, and Layover tells you when a download arrives without them."/>
+                        </StackPanel>
+                        <ComboBox Grid.Column="1" Margin="24,0,0,0" MinWidth="220" VerticalAlignment="Center"
+                                  ItemsSource="{Binding DownloadSubtitleLanguages}" SelectedItem="{Binding DownloadSubtitleLanguage}"
+                                  AutomationProperties.Name="Download subtitles"/>
+                    </Grid>
+                    <TextBlock Style="{StaticResource CaptionText}" Margin="0,10,0,0" TextWrapping="Wrap"
+                               Text="After changing these, press Set up language rules again so Radarr and Sonarr use them."/>
+                    <Rectangle Height="1" Fill="{StaticResource BorderBrush}" Margin="0,20"/>
+
                     <parts:ArrConnectionPanel DataContext="{Binding Radarr}"/>
                     <Rectangle Height="1" Fill="{StaticResource BorderBrush}" Margin="0,20"/>
                     <parts:ArrConnectionPanel DataContext="{Binding Sonarr}"/>

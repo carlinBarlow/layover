@@ -10,7 +10,8 @@ public sealed class JsonSettingsService : ISettingsService
 {
     public const string TmdbApiKeyEnvVar = "TMDB_API_KEY";
 
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    // Enums as names ("Original"), so the file stays readable; numbers written by older versions still load
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
 
     private readonly string _path;
     private readonly SemaphoreSlim _saveLock = new(1, 1);

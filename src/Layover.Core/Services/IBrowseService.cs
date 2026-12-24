@@ -24,7 +24,8 @@ public record EpisodeRef(int Season, int Episode);
 public record BrowseDetails(
     BrowseKind Kind, int TmdbId, string Title, int? Year, string? Overview, string? Tagline, int? RuntimeMinutes,
     IReadOnlyList<string> Genres, double? Rating, string? Certification, string? PosterPath, string? BackdropPath,
-    int? TvdbId = null, IReadOnlyList<BrowseSeason>? Seasons = null, EpisodeRef? LastAired = null);
+    int? TvdbId = null, IReadOnlyList<BrowseSeason>? Seasons = null, EpisodeRef? LastAired = null,
+    string? OriginalLanguage = null, bool IsAnimation = false);
 
 /// <summary>Finds movies and shows on TMDB for the Browse page. Needs a TMDB key and the internet.</summary>
 public interface IBrowseService

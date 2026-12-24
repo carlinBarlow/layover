@@ -83,8 +83,12 @@ public sealed class TmdbApi(ISettingsService settings, ILogger<TmdbApi> log) : I
             m.Runtime is > 0 ? m.Runtime : null,
             m.Genres?.Select(g => g.Name).OfType<string>().ToList() ?? [],
             m.VoteAverage > 0 ? m.VoteAverage : null,
-            certification, m.PosterPath, m.BackdropPath);
+            certification, m.PosterPath, m.BackdropPath,
+            Blank(m.OriginalLanguage), m.Genres?.Any(g => g.Id == AnimationGenreId) == true);
     }
+
+    /// <summary>TMDB's genre id for Animation, the same for movies and TV and in every language.</summary>
+    private const int AnimationGenreId = 16;
 
     public async Task<TmdbShowDetails?> GetShowAsync(int tmdbId, CancellationToken ct)
     {
@@ -158,7 +162,8 @@ public sealed class TmdbApi(ISettingsService settings, ILogger<TmdbApi> log) : I
         return new BrowseDetails(
             BrowseKind.Show, s.Id, s.Name ?? "", s.FirstAirDate?.Year, Blank(s.Overview), Blank(s.Tagline), null,
             s.Genres?.Select(g => g.Name).OfType<string>().ToList() ?? [],
-            s.VoteAverage > 0 ? s.VoteAverage : null, Blank(rating), s.PosterPath, s.BackdropPath, tvdbId, seasons, lastAired);
+            s.VoteAverage > 0 ? s.VoteAverage : null, Blank(rating), s.PosterPath, s.BackdropPath, tvdbId, seasons, lastAired,
+            Blank(s.OriginalLanguage), s.Genres?.Any(g => g.Id == AnimationGenreId) == true);
     }
 
     public async Task<IReadOnlyList<BrowseItem>> GetSuggestionsAsync(BrowseKind kind, int tmdbId, bool similar, CancellationToken ct)

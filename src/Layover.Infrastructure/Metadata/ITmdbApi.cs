@@ -54,7 +54,8 @@ public record TmdbSearchResult(int Id, string Title, string? OriginalTitle, int?
 
 public record TmdbMovieDetails(
     int Id, string Title, string? OriginalTitle, int? Year, string? Overview, string? Tagline, int? RuntimeMinutes,
-    IReadOnlyList<string> Genres, double? Rating, string? Certification, string? PosterPath, string? BackdropPath);
+    IReadOnlyList<string> Genres, double? Rating, string? Certification, string? PosterPath, string? BackdropPath,
+    string? OriginalLanguage = null, bool IsAnimation = false);
 
 public record TmdbShowDetails(
     int Id, string Name, int? Year, string? Overview, IReadOnlyList<string> Genres, double? Rating,

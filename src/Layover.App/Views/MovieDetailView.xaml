@@ -1,6 +1,7 @@
 <UserControl x:Class="Layover.App.Views.MovieDetailView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:parts="clr-namespace:Layover.App.Views.Parts"
              xmlns:controls="clr-namespace:Layover.App.Controls">
     <Grid>
         <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
@@ -52,6 +53,8 @@
 
                         <TextBlock Text="{Binding AvailabilityNote}" Style="{StaticResource NoteText}" Foreground="{StaticResource DangerBrush}"/>
                         <TextBlock Text="{Binding StatusNote}" Style="{StaticResource NoteText}"/>
+                        <parts:DownloadChecksPanel DataContext="{Binding DownloadChecks}" Margin="0,12,0,0"
+                                                  Visibility="{Binding HasRows, Converter={StaticResource BoolToVisibility}}"/>
 
                         <!-- Actions -->
                         <StackPanel Orientation="Horizontal" Margin="0,24,0,0">

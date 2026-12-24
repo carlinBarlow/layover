@@ -742,6 +742,271 @@ public class DownloadServiceTests
         Assert.Equal((ArrApp.Radarr, 2, "Inception"), (imports[1].App, imports[1].Id, imports[1].Title));
     }
 
+    [Fact]
+    public async Task Imports_carry_the_file_download_and_original_language()
+    {
+        var since = new DateTime(2026, 12, 23, 10, 0, 0, DateTimeKind.Utc);
+        _arr.On("GET", ":7878/api/v3/history/since?date=2026-12-23T10%3A00%3A00Z&includeMovie=true", "[]");
+        _arr.On("GET", ":8989/api/v3/history/since?date=2026-12-23T10%3A00%3A00Z&includeSeries=true&includeEpisode=true", """
+            [{"id":9,"eventType":"downloadFolderImported","date":"2026-12-23T10:40:00Z","downloadId":"ABC123",
+              "data":{"importedPath":"F:\\TV\\Frieren\\Season 01\\Frieren S01E01.mkv"},
+              "series":{"title":"Frieren","originalLanguage":{"id":8,"name":"Japanese"}},
+              "episode":{"seasonNumber":1,"episodeNumber":1}}]
+            """);
+
+        var item = Assert.Single(await _service.GetImportsSinceAsync(since));
+
+        Assert.Equal(@"F:\TV\Frieren\Season 01\Frieren S01E01.mkv", item.Path);
+        Assert.Equal("ABC123", item.DownloadId);
+        Assert.Equal("Japanese", item.OriginalLanguage);
+    }
+
+    // ------------------------------------------------------------------ language rules
+
+    private const string RadarrProfiles = """
+        [{"id":1,"name":"Any","language":{"id":1,"name":"English"},"formatItems":[{"format":50,"name":"Theirs","score":10}]},
+         {"id":4,"name":"HD-1080p","language":{"id":1,"name":"English"},"formatItems":[]}]
+        """;
+
+    [Fact]
+    public async Task Language_rules_add_formats_and_a_profile_per_language()
+    {
+        _arr.On("GET", ":7878/api/v3/customformat", """[{"id":50,"name":"Theirs"}]""");
+        _arr.On("POST", ":7878/api/v3/customformat", """{"id":60}""", HttpStatusCode.Created);
+        _arr.On("GET", ":7878/api/v3/qualityprofile", RadarrProfiles);
+        _arr.On("POST", ":7878/api/v3/qualityprofile", """{"id":70}""", HttpStatusCode.Created);
+
+        var message = await _service.SetUpLanguageRulesAsync(ArrApp.Radarr);
+
+        var formats = _arr.Requests.Where(r => r.Method == "POST" && r.Url.EndsWith("customformat")).Select(r => r.Json!).ToList();
+        Assert.Equal(LanguageRules.Formats("en").Count, formats.Count);
+        Assert.All(formats, f => Assert.StartsWith(LanguageRules.Prefix, (string)f["name"]!));
+        var spec = formats[0]["specifications"]![0]!;
+        Assert.Equal("ReleaseTitleSpecification", (string)spec["implementation"]!);
+        Assert.Equal("value", (string)spec["fields"]![0]!["name"]!);
+
+        var profiles = _arr.Requests.Where(r => r.Method == "POST" && r.Url.EndsWith("qualityprofile")).Select(r => r.Json!).ToList();
+        Assert.Equal(["Layover Japanese", "Layover Korean", "Layover Chinese"], profiles.Select(p => (string)p["name"]!));
+        var korean = profiles[1];
+        Assert.Null(korean["id"]);                                                     // a new profile
+        Assert.Equal(-1, (int)korean["language"]!["id"]!);                             // Any: the formats decide
+        Assert.Equal(0, (int)korean["minFormatScore"]!);
+        Assert.Contains(korean["formatItems"]!.AsArray(), i => (string)i!["name"]! == "Theirs" && (int)i["score"]! == 0);  // copied from HD-1080p
+        Assert.DoesNotContain(_arr.Requests, r => r.Method == "PUT");                  // nothing of theirs is changed
+        Assert.Contains("copied from HD-1080p", message);
+    }
+
+    [Fact]
+    public async Task Language_rules_update_their_own_formats_and_profiles_in_place()
+    {
+        _settings.Current.RadarrQualityProfileId = 1;
+        var formats = string.Join(',', LanguageRules.Formats("en").Select((f, i) => $$"""{"id":{{100 + i}},"name":"{{f.Name}}"}"""));
+        _arr.On("GET", ":7878/api/v3/customformat", $$"""[{"id":50,"name":"Theirs"},{{formats}}]""");
+        _arr.On("GET", ":7878/api/v3/qualityprofile", """
+            [{"id":1,"name":"Any","formatItems":[{"format":50,"name":"Theirs","score":10}]},
+             {"id":8,"name":"Layover Japanese","formatItems":[{"format":50,"name":"Theirs","score":-5}]},
+             {"id":9,"name":"Layover Korean","formatItems":[]},
+             {"id":10,"name":"Layover Chinese","formatItems":[]}]
+            """);
+        foreach (var id in Enumerable.Range(100, LanguageRules.Formats("en").Count)) _arr.On("PUT", $":7878/api/v3/customformat/{id}", "{}");
+        foreach (var id in new[] { 8, 9, 10 }) _arr.On("PUT", $":7878/api/v3/qualityprofile/{id}", "{}");
+
+        await _service.SetUpLanguageRulesAsync(ArrApp.Radarr);
+
+        Assert.DoesNotContain(_arr.Requests, r => r.Method == "POST");
+        Assert.DoesNotContain(_arr.Requests, r => r.Method == "PUT" && r.Url.EndsWith("customformat/50"));
+        Assert.Equal(LanguageRules.Formats("en").Count, _arr.Requests.Count(r => r.Method == "PUT" && r.Url.Contains("customformat/")));
+        var japanese = _arr.Requests.Single(r => r.Method == "PUT" && r.Url.EndsWith("qualityprofile/8")).Json!;
+        Assert.Equal(8, (int)japanese["id"]!);
+        Assert.Contains(japanese["formatItems"]!.AsArray(), i => (string)i!["name"]! == "Theirs" && (int)i["score"]! == -5);  // their own edit kept
+        Assert.Contains(japanese["formatItems"]!.AsArray(),
+            i => (string)i!["name"]! == LanguageRules.OtherSubtitlesFormat && (int)i["score"]! == LanguageRules.Refuse);
+    }
+
+    [Fact]
+    public async Task Language_rules_need_custom_formats()
+    {
+        _arr.On("GET", ":8989/api/v3/customformat", "", HttpStatusCode.NotFound);
+        var ex = await Assert.ThrowsAsync<ArrException>(() => _service.SetUpLanguageRulesAsync(ArrApp.Sonarr));
+        Assert.Contains("Sonarr v4", ex.Message);
+    }
+
+    // ------------------------------------------------------------------ request options
+
+    [Fact]
+    public async Task Add_movie_uses_the_profile_picked_for_the_request()
+    {
+        _arr.On("GET", ":7878/api/v3/movie/lookup/tmdb?tmdbId=496243", """{"title":"Parasite","tmdbId":496243}""");
+        _arr.On("POST", ":7878/api/v3/movie", "{}", HttpStatusCode.Created);
+
+        await _service.AddMovieAsync(496243, new RequestOptions(ProfileId: 9));
+
+        Assert.Equal(9, (int)_arr.Requests.Single(r => r.Method == "POST").Json!["qualityProfileId"]!);
+    }
+
+    [Fact]
+    public async Task Add_series_as_anime_sets_the_series_type()
+    {
+        _arr.On("GET", ":8989/api/v3/series/lookup?term=tvdb:424536", """[{"title":"Frieren","tvdbId":424536,"seasons":[{"seasonNumber":1}]}]""");
+        _arr.On("POST", ":8989/api/v3/series", """{"id":3}""", HttpStatusCode.Created);
+
+        await _service.AddSeriesAsync(424536, SeasonChoice.All, null, new RequestOptions(ProfileId: 11, Anime: true));
+
+        var body = _arr.Requests.Single(r => r.Method == "POST").Json!;
+        Assert.Equal("anime", (string)body["seriesType"]!);
+        Assert.Equal(11, (int)body["qualityProfileId"]!);
+    }
+
+    [Fact]
+    public async Task Add_series_without_options_keeps_the_standard_type()
+    {
+        _arr.On("GET", ":8989/api/v3/series/lookup?term=tvdb:81189", """[{"title":"Breaking Bad","tvdbId":81189,"seasons":[{"seasonNumber":1}]}]""");
+        _arr.On("POST", ":8989/api/v3/series", """{"id":3}""", HttpStatusCode.Created);
+
+        await _service.AddSeriesAsync(81189, SeasonChoice.All);
+
+        Assert.Null(_arr.Requests.Single(r => r.Method == "POST").Json!["seriesType"]);
+    }
+
+    // ------------------------------------------------------------------ picking a release
+
+    private const string Releases = """
+        [{"guid":"b","indexerId":2,"title":"Frieren.S01.VOSTFR","indexer":"Nyaa","size":2000,"seeders":90,
+          "customFormatScore":-10000,"rejections":["Custom Formats score -10000 is below minimum"],"quality":{"quality":{"name":"WEBDL-1080p"}}},
+         {"guid":"a","indexerId":1,"title":"[Group] Frieren S01 [1080p][ENG SUB]","indexer":"Nyaa","size":4294967296,"seeders":40,
+          "customFormatScore":100,"rejections":[],"languages":[{"id":8,"name":"Japanese"}],"publishDate":"2026-12-01T00:00:00Z"},
+         {"guid":"","title":"Broken"}]
+        """;
+
+    [Fact]
+    public async Task Find_releases_for_a_movie_already_in_radarr()
+    {
+        _arr.On("GET", ":7878/api/v3/movie?tmdbId=27205", """[{"id":12,"title":"Inception"}]""");
+        _arr.On("GET", ":7878/api/v3/release?movieId=12", Releases);
+
+        var found = await _service.FindReleasesAsync(ArrApp.Radarr, 27205, null);
+
+        Assert.Equal(["a", "b"], found.Select(r => r.Guid));                 // usable first, the one without a guid dropped
+        var best = found[0];
+        Assert.Equal((1, 4294967296L, 40, 100), (best.IndexerId, best.Size, best.Seeders, best.CustomFormatScore));
+        Assert.Equal(["Japanese"], best.Languages);
+        Assert.Contains("English subtitles", best.Hints);
+        Assert.Equal(new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), best.PublishedUtc);
+        Assert.True(found[1].IsRejected);
+        Assert.Equal("WEBDL-1080p", found[1].Quality);
+        Assert.DoesNotContain(_arr.Requests, r => r.Method == "POST");
+    }
+
+    [Fact]
+    public async Task Find_releases_for_a_new_show_adds_it_quietly_first()
+    {
+        _arr.On("GET", ":8989/api/v3/series?tvdbId=424536", "[]");
+        _arr.On("GET", ":8989/api/v3/series/lookup?term=tvdb:424536",
+                """[{"title":"Frieren","tvdbId":424536,"seasons":[{"seasonNumber":1,"monitored":true},{"seasonNumber":2,"monitored":true}]}]""");
+        _arr.On("POST", ":8989/api/v3/series", """{"id":3}""", HttpStatusCode.Created);
+        _arr.On("GET", ":8989/api/v3/release?seriesId=3&seasonNumber=2", Releases);
+
+        var found = await _service.FindReleasesAsync(ArrApp.Sonarr, 424536, 2, new RequestOptions(Anime: true));
+
+        Assert.Equal(2, found.Count);
+        var body = _arr.Requests.Single(r => r.Method == "POST").Json!;
+        Assert.False((bool)body["monitored"]!);
+        Assert.All(body["seasons"]!.AsArray(), s => Assert.False((bool)s!["monitored"]!));
+        Assert.False((bool)body["addOptions"]!["searchForMissingEpisodes"]!);
+        Assert.Equal("anime", (string)body["seriesType"]!);
+    }
+
+    [Fact]
+    public async Task Grab_release_downloads_it_and_monitors_the_season()
+    {
+        _arr.On("POST", ":8989/api/v3/release", "{}");
+        _arr.On("PUT", ":8989/api/v3/series/3", "{}");
+        _arr.On("GET", ":8989/api/v3/series?tvdbId=424536",
+                """[{"id":3,"monitored":false,"seasons":[{"seasonNumber":1,"monitored":false},{"seasonNumber":2,"monitored":false}]}]""");
+        var release = new ReleaseInfo("a", 1, "Frieren S02", "Nyaa", 10, 5, null, 0, [], [], null);
+
+        var outcome = await _service.GrabReleaseAsync(ArrApp.Sonarr, 424536, 2, release);
+
+        Assert.True(outcome.Ok);
+        var grab = _arr.Requests.Single(r => r.Method == "POST").Json!;
+        Assert.Equal(("a", 1), ((string)grab["guid"]!, (int)grab["indexerId"]!));
+        var put = _arr.Requests.Single(r => r.Method == "PUT").Json!;
+        Assert.True((bool)put["monitored"]!);
+        Assert.Equal([false, true], put["seasons"]!.AsArray().Select(s => (bool)s!["monitored"]!));
+    }
+
+    [Fact]
+    public async Task Grab_release_reports_a_refusal()
+    {
+        _arr.On("POST", ":7878/api/v3/release", """{"message":"Release no longer in cache"}""", HttpStatusCode.BadRequest);
+        var release = new ReleaseInfo("a", 1, "Inception", "x", 10, 5, null, 0, [], [], null);
+
+        var outcome = await _service.GrabReleaseAsync(ArrApp.Radarr, 27205, null, release);
+
+        Assert.False(outcome.Ok);
+        Assert.DoesNotContain(_arr.Requests, r => r.Method == "PUT");
+    }
+
+    // ------------------------------------------------------------------ replacing a download
+
+    [Fact]
+    public async Task Replace_movie_download_blocklists_deletes_the_file_and_searches()
+    {
+        _arr.On("GET", ":7878/api/v3/history?page=1&pageSize=100&downloadId=ABC", """
+            {"records":[{"id":31,"eventType":"grabbed","movieId":12},
+                        {"id":32,"eventType":"downloadFolderImported","movieId":12,"data":{"importedPath":"F:\\Movies\\Parasite\\Parasite.mkv"}}]}
+            """);
+        _arr.On("POST", ":7878/api/v3/history/failed/31", "{}");
+        _arr.On("GET", ":7878/api/v3/moviefile?movieId=12",
+                """[{"id":5,"path":"F:\\Movies\\Parasite\\Parasite.mkv"},{"id":6,"path":"F:\\Movies\\Parasite\\Other.mkv"}]""");
+        _arr.On("DELETE", ":7878/api/v3/moviefile/5", "");
+        _arr.On("POST", ":7878/api/v3/command", "{}");
+
+        var outcome = await _service.ReplaceDownloadAsync(ArrApp.Radarr, "ABC");
+
+        Assert.True(outcome.Ok);
+        Assert.Contains(_arr.Requests, r => r.Method == "POST" && r.Url.EndsWith("history/failed/31"));
+        Assert.Equal(["moviefile/5"], _arr.Requests.Where(r => r.Method == "DELETE").Select(r => r.Url[(r.Url.LastIndexOf("/api/v3/") + 8)..]));
+        var search = _arr.Requests.Single(r => r.Url.EndsWith("command")).Json!;
+        Assert.Equal("MoviesSearch", (string)search["name"]!);
+        Assert.Equal([12], search["movieIds"]!.AsArray().Select(i => (int)i!));
+    }
+
+    [Fact]
+    public async Task Replace_episode_download_deletes_each_imported_episode_file_once()
+    {
+        _arr.On("GET", ":8989/api/v3/history?page=1&pageSize=100&downloadId=XYZ", """
+            {"records":[{"id":41,"eventType":"grabbed","episodeId":100},{"id":42,"eventType":"grabbed","episodeId":101},
+                        {"id":43,"eventType":"downloadFolderImported","episodeId":100},
+                        {"id":44,"eventType":"downloadFolderImported","episodeId":101}]}
+            """);
+        _arr.On("GET", ":8989/api/v3/episode/100", """{"id":100,"episodeFileId":7}""");
+        _arr.On("GET", ":8989/api/v3/episode/101", """{"id":101,"episodeFileId":7}""");   // a double episode file
+        _arr.On("POST", ":8989/api/v3/history/failed/41", "{}");
+        _arr.On("POST", ":8989/api/v3/history/failed/42", "{}");
+        _arr.On("DELETE", ":8989/api/v3/episodefile/7", "");
+        _arr.On("POST", ":8989/api/v3/command", "{}");
+
+        await _service.ReplaceDownloadAsync(ArrApp.Sonarr, "XYZ");
+
+        Assert.Equal(2, _arr.Requests.Count(r => r.Url.Contains("history/failed/")));
+        Assert.Single(_arr.Requests, r => r.Method == "DELETE" && r.Url.EndsWith("episodefile/7"));
+        var search = _arr.Requests.Single(r => r.Url.EndsWith("command")).Json!;
+        Assert.Equal("EpisodeSearch", (string)search["name"]!);
+        Assert.Equal([100, 101], search["episodeIds"]!.AsArray().Select(i => (int)i!));
+    }
+
+    [Fact]
+    public async Task Replace_without_history_changes_nothing()
+    {
+        _arr.On("GET", ":7878/api/v3/history?page=1&pageSize=100&downloadId=OLD", """{"records":[]}""");
+
+        var outcome = await _service.ReplaceDownloadAsync(ArrApp.Radarr, "OLD");
+
+        Assert.Equal(AddResult.NotFound, outcome.Result);
+        Assert.All(_arr.Requests, r => Assert.Equal("GET", r.Method));
+    }
+
     // ------------------------------------------------------------------ fakes
 
     private sealed record Sent(string Method, string Url, string? ApiKey, JsonNode? Json);

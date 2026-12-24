@@ -73,4 +73,19 @@ public static class DisplayText
         >= 1L << 20 => (bytes / (double)(1L << 20)).ToString("0", CultureInfo.InvariantCulture) + " MB",
         _ => (bytes / 1024.0).ToString("0", CultureInfo.InvariantCulture) + " KB",
     };
+
+    /// <summary>"today", "1 day ago", "3 weeks ago", "2 years ago": a release's age.</summary>
+    public static string Ago(DateTime whenUtc, DateTime? nowUtc = null)
+    {
+        var days = (int)Math.Floor(((nowUtc ?? DateTime.UtcNow) - whenUtc).TotalDays);
+        static string Unit(int n, string unit) => $"{n} {unit}{(n == 1 ? "" : "s")} ago";
+        return days switch
+        {
+            < 1 => "today",
+            < 14 => Unit(days, "day"),
+            < 60 => Unit(days / 7, "week"),
+            < 730 => Unit(days / 30, "month"),
+            _ => Unit(days / 365, "year"),
+        };
+    }
 }

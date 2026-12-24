@@ -27,11 +27,35 @@ public interface IDownloadService
     Task<DownloadStatus> GetSeriesStatusAsync(int tvdbId, CancellationToken ct = default);
 
     /// <summary>Adds a movie to Radarr and starts a search for it.</summary>
-    Task<AddOutcome> AddMovieAsync(int tmdbId, CancellationToken ct = default);
+    Task<AddOutcome> AddMovieAsync(int tmdbId, RequestOptions? options = null, CancellationToken ct = default);
 
     /// <summary>Adds a show to Sonarr, monitoring the chosen seasons, and searches for their episodes.</summary>
     /// <param name="tvdbId">Sonarr finds shows by TheTVDB id; TMDB gives it in a show's external ids.</param>
-    Task<AddOutcome> AddSeriesAsync(int tvdbId, SeasonChoice seasons, IReadOnlyList<int>? picked = null, CancellationToken ct = default);
+    Task<AddOutcome> AddSeriesAsync(int tvdbId, SeasonChoice seasons, IReadOnlyList<int>? picked = null,
+                                    RequestOptions? options = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// Creates or updates Layover's language rules in Radarr or Sonarr: custom formats named "Layover: ..." and
+    /// a profile per original language ("Layover Korean"), copied from the chosen profile. Nothing else is
+    /// changed. Returns what was done, for the user.
+    /// </summary>
+    Task<string> SetUpLanguageRulesAsync(ArrApp app, CancellationToken ct = default);
+
+    /// <summary>
+    /// Releases Radarr or Sonarr can find for a movie or one season of a show, for picking by hand. A title not
+    /// added yet is added first without searching or monitoring, so nothing downloads unless a release is picked.
+    /// </summary>
+    /// <param name="id">TMDB id for a movie, TheTVDB id for a show.</param>
+    Task<IReadOnlyList<ReleaseInfo>> FindReleasesAsync(ArrApp app, int id, int? season, RequestOptions? options = null, CancellationToken ct = default);
+
+    /// <summary>Downloads a release found by <see cref="FindReleasesAsync"/>, and monitors the movie or season.</summary>
+    Task<AddOutcome> GrabReleaseAsync(ArrApp app, int id, int? season, ReleaseInfo release, CancellationToken ct = default);
+
+    /// <summary>
+    /// For a download that arrived in the wrong languages: marks it failed (Radarr or Sonarr blocklists that
+    /// release), has Radarr or Sonarr delete the files it imported, and searches again.
+    /// </summary>
+    Task<AddOutcome> ReplaceDownloadAsync(ArrApp app, string downloadId, CancellationToken ct = default);
 
     /// <summary>
     /// For a show Sonarr already has: starts monitoring more seasons and searches for their episodes. Seasons

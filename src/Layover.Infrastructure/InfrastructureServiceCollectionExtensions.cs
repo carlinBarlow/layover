@@ -58,7 +58,11 @@ public static class InfrastructureServiceCollectionExtensions
         // No HttpClient logging, so request details never reach the log (the API key is a header, but be sure).
         services.AddHttpClient(DownloadService.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(10))
             .RemoveAllLoggers();
+        // Release searches go out to every indexer through Prowlarr and can take a while
+        services.AddHttpClient(DownloadService.SearchHttpClientName, c => c.Timeout = TimeSpan.FromSeconds(90))
+            .RemoveAllLoggers();
         services.AddSingleton<IDownloadService, DownloadService>();
+        services.AddSingleton<IDownloadCheckStore>(sp => new DownloadCheckStore(sp.GetRequiredService<ILogger<DownloadCheckStore>>()));
 
         // Recommended rows on Browse
         services.AddSingleton<IRecommendationService>(sp => new RecommendationService(

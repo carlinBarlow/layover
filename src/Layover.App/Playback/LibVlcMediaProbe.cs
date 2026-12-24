@@ -43,17 +43,24 @@ public sealed class LibVlcMediaProbe(Lazy<LibVLC> libVlc, ILogger<LibVlcMediaPro
         }
     }, ct);
 
-    /// <summary>The first video and first audio stream, as "1080p HEVC" and "AC3 5.1".</summary>
+    /// <summary>The first video and first audio stream, as "1080p HEVC" and "AC3 5.1", plus every track's language.</summary>
     internal static MediaTechInfo Describe(IEnumerable<MediaTrack> tracks)
     {
         string? video = null, audio = null;
+        var audioLanguages = new List<string?>();
+        var subtitleLanguages = new List<string?>();
         foreach (var t in tracks)
         {
             if (t.TrackType == TrackType.Video && video is null)
                 video = MediaFormat.VideoLabel((int)t.Data.Video.Width, (int)t.Data.Video.Height, MediaFormat.FourCC(t.Codec));
-            else if (t.TrackType == TrackType.Audio && audio is null)
-                audio = MediaFormat.AudioLabel(MediaFormat.FourCC(t.Codec), (int)t.Data.Audio.Channels);
+            else if (t.TrackType == TrackType.Audio)
+            {
+                audio ??= MediaFormat.AudioLabel(MediaFormat.FourCC(t.Codec), (int)t.Data.Audio.Channels);
+                audioLanguages.Add(string.IsNullOrWhiteSpace(t.Language) ? null : t.Language);
+            }
+            else if (t.TrackType == TrackType.Text)
+                subtitleLanguages.Add(string.IsNullOrWhiteSpace(t.Language) ? null : t.Language);
         }
-        return new MediaTechInfo(video, audio);
+        return new MediaTechInfo(video, audio, audioLanguages, subtitleLanguages);
     }
 }

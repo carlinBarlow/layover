@@ -94,4 +94,17 @@ public class DisplayTextTests
     [InlineData(734_003_200L, "700 MB")]
     [InlineData(2048L, "2 KB")]
     public void FileSize(long bytes, string expected) => Assert.Equal(expected, DisplayText.FileSize(bytes));
+
+    [Theory]
+    [InlineData(0.5, "today")]
+    [InlineData(1, "1 day ago")]
+    [InlineData(13, "13 days ago")]
+    [InlineData(21, "3 weeks ago")]
+    [InlineData(90, "3 months ago")]
+    [InlineData(800, "2 years ago")]
+    public void Ago(double daysOld, string expected)
+    {
+        var now = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        Assert.Equal(expected, DisplayText.Ago(now.AddDays(-daysOld), now));
+    }
 }

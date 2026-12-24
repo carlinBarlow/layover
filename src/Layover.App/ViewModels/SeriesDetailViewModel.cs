@@ -25,9 +25,11 @@ public partial class SeriesDetailViewModel : DetailPageViewModel
     public SeriesDetailViewModel(ILibraryReader reader, IMetadataService metadata, IDialogService dialogs,
                                  IPlaybackLauncher player, IPlaybackStateService playback, LibraryActions actions,
                                  IExtrasService extras, IDownloadService downloads, IBrowseService browse,
-                                 INavigationService navigation, ILogger<SeriesDetailViewModel> log)
+                                 INavigationService navigation, IDownloadCheckStore checks, ILibraryScanner scanner,
+                                 ILogger<SeriesDetailViewModel> log)
         : base(metadata, dialogs, extras, player, log)
     {
+        DownloadChecks = new DownloadChecksViewModel(checks, downloads, dialogs, scanner, log);
         this.reader = reader;
         this.playback = playback;
         this.actions = actions;
@@ -38,6 +40,9 @@ public partial class SeriesDetailViewModel : DetailPageViewModel
         _poll.Tick += async (_, _) => await RefreshSonarrAsync();
         WeakEventManager<INavigationService, EventArgs>.AddHandler(navigation, nameof(INavigationService.Navigated), OnNavigated);
     }
+
+    /// <summary>Episodes or season packs that arrived without the wanted audio or subtitles.</summary>
+    public DownloadChecksViewModel DownloadChecks { get; }
 
     /// <summary>For the episode rows' right click menu (Add to Flight Queue).</summary>
     public LibraryActions Actions => actions;
@@ -184,6 +189,9 @@ public partial class SeriesDetailViewModel : DetailPageViewModel
         IsGone = Series is null;
         SelectedSeason = Seasons.FirstOrDefault(s => s.SeasonNumber == keepSeason) ?? Seasons.FirstOrDefault();
         _ = LoadMoreSeasonsAsync();
+        if (Series?.FolderPath is { } folder)
+            await DownloadChecks.LoadAsync(c => c.App == Layover.Core.Downloads.ArrApp.Sonarr
+                                                && c.Paths.Any(p => DownloadChecksViewModel.IsInside(p, folder)));
         if (Series is not null) await LoadExtrasAsync(LibraryItemKind.Series, available: !Series.IsUnavailable);
     }
 }

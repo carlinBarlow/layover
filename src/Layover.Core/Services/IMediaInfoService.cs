@@ -1,7 +1,11 @@
 namespace Layover.Core.Services;
 
 /// <summary>"1080p HEVC" and "AC3 5.1": what a file contains, read from the file itself.</summary>
-public record MediaTechInfo(string? Video, string? Audio);
+/// <param name="AudioLanguages">Each audio track's language as the file gives it ("jpn"), null when it doesn't say.
+/// Only filled by a fresh probe; null when not known.</param>
+/// <param name="SubtitleLanguages">The same for subtitle tracks inside the file.</param>
+public record MediaTechInfo(string? Video, string? Audio,
+                            IReadOnlyList<string?>? AudioLanguages = null, IReadOnlyList<string?>? SubtitleLanguages = null);
 
 /// <summary>
 /// Reads a video file's streams. Implemented with LibVLC in the app, so the lower layers stay free of the player.

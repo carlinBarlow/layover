@@ -106,9 +106,16 @@
                        Visibility="{Binding NamingTip, Converter={StaticResource NotEmptyToVisibility}}"/>
         </StackPanel>
 
-        <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Margin="0,14,0,0"
-                Content="{Binding Name}" ContentStringFormat="Disconnect {0}" Command="{Binding DisconnectCommand}"
-                AutomationProperties.Name="{Binding Name, StringFormat=Disconnect {0}}"
-                Visibility="{Binding HasKey, Converter={StaticResource BoolToVisibility}}"/>
+        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+            <!-- Formats and Layover Japanese, Korean and Chinese profiles, from the download language choices above -->
+            <Button Style="{StaticResource GhostButton}" Margin="0,0,8,0"
+                    Content="Set up language rules" Command="{Binding SetUpLanguageRulesCommand}" IsEnabled="{Binding IsIdle}"
+                    AutomationProperties.Name="{Binding Name, StringFormat=Set up language rules in {0}}"
+                    Visibility="{Binding IsConnected, Converter={StaticResource BoolToVisibility}}"/>
+            <Button Style="{StaticResource GhostButton}"
+                    Content="{Binding Name}" ContentStringFormat="Disconnect {0}" Command="{Binding DisconnectCommand}"
+                    AutomationProperties.Name="{Binding Name, StringFormat=Disconnect {0}}"
+                    Visibility="{Binding HasKey, Converter={StaticResource BoolToVisibility}}"/>
+        </StackPanel>
     </StackPanel>
 </UserControl>

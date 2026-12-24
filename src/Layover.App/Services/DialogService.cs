@@ -2,9 +2,11 @@ using System.Windows;
 using Layover.App.ViewModels;
 using Layover.App.Views.Dialogs;
 using Layover.Core;
+using Layover.Core.Downloads;
 using Layover.Core.Models;
 using Layover.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 
 namespace Layover.App.Services;
@@ -34,6 +36,14 @@ public interface IDialogService
 
     /// <summary>Shows the Rename helper's suggestions. The ticked ones, or null when cancelled.</summary>
     IReadOnlyList<RenameSuggestion>? ReviewRenames(IReadOnlyList<RenameSuggestion> suggestions);
+
+    /// <summary>
+    /// Lists the releases Radarr or Sonarr finds for a movie, or a season of a show, to pick one by hand.
+    /// What Radarr or Sonarr said when one was sent, or null when cancelled.
+    /// </summary>
+    /// <param name="id">TMDB id for a movie, TheTVDB id for a show.</param>
+    /// <param name="seasons">The show's seasons to search; null for a movie.</param>
+    string? ChooseRelease(ArrApp app, int id, string title, IReadOnlyList<ReleaseSeasonOption>? seasons, RequestOptions options);
 }
 
 public sealed class DialogService(IServiceProvider services) : IDialogService
@@ -86,6 +96,14 @@ public sealed class DialogService(IServiceProvider services) : IDialogService
     public IReadOnlyList<RenameSuggestion>? ReviewRenames(IReadOnlyList<RenameSuggestion> suggestions)
     {
         var dialog = new RenameDialog(suggestions) { Owner = Owner };
+        return dialog.ShowDialog() == true ? dialog.Result : null;
+    }
+
+    public string? ChooseRelease(ArrApp app, int id, string title, IReadOnlyList<ReleaseSeasonOption>? seasons, RequestOptions options)
+    {
+        var vm = new ChooseReleaseViewModel(services.GetRequiredService<IDownloadService>(),
+            services.GetRequiredService<ILogger<ChooseReleaseViewModel>>(), app, id, title, seasons, options);
+        var dialog = new ChooseReleaseDialog(vm) { Owner = Owner };
         return dialog.ShowDialog() == true ? dialog.Result : null;
     }
 }

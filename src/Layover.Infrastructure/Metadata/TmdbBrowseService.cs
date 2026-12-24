@@ -29,7 +29,7 @@ public sealed class TmdbBrowseService(ITmdbApi api, ITmdbBrowseApi browse, IImag
         var m = await api.GetMovieAsync(tmdbId, ct);
         return m is null ? null : new BrowseDetails(
             BrowseKind.Movie, m.Id, m.Title, m.Year, m.Overview, m.Tagline, m.RuntimeMinutes, m.Genres, m.Rating,
-            m.Certification, m.PosterPath, m.BackdropPath);
+            m.Certification, m.PosterPath, m.BackdropPath, OriginalLanguage: m.OriginalLanguage, IsAnimation: m.IsAnimation);
     }
 
     public Task<string?> GetPosterAsync(BrowseKind kind, int tmdbId, string? posterPath, CancellationToken ct = default) =>

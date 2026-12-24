@@ -22,6 +22,7 @@ Layover turns folders of downloaded video into a browsable poster library, in th
 - Missing drives: Titles on an unplugged drive are marked "Drive not connected" instead of being removed, and the library is rescanned when the drive returns. Watch history is never lost.
 - Tidy file names: Settings can suggest names that follow the naming guide for messy files, such as `Heat.1995.1080p.BluRay.mkv` to `Heat (1995)\Heat (1995).mkv`. You review every change and choose which to apply. Subtitles and extras named after a file are renamed with it, and watch history stays.
 - Browse and download (optional): If you run Radarr and Sonarr on the same PC, a Browse page lists trending, popular and top rated titles from TMDB, with search. One button asks Radarr or Sonarr for a movie or for the seasons of a show you pick, then shows Requested, Downloading 42% and finally In library. More seasons can be added later, from Browse or from a show's own page in your library, and a request can be cancelled without deleting anything already in your library. Layover never downloads anything itself. See [Browse and download](#browse-and-download).
+- Download languages (optional): Choose the audio and subtitle languages you want, such as Japanese audio with English subtitles for anime or Korean audio for k-drama. Layover sets up language rules in Radarr and Sonarr, lets you pick a release yourself, and checks each new download's tracks when it arrives, with Find another release if they are wrong. See [Download languages](#download-languages).
 - Recommendations (optional): The top of Browse suggests movies and shows based on what you have watched and recently added, with rows like "Because you watched Inception". Hovering over a card says why it was picked, and Not interested hides a title for good. Can be turned off in Settings. See [Recommendations](#recommendations).
 - Read only by default: Layover never writes to your media folders unless you use Tidy file names. Radarr and Sonarr write their own downloads.
 
@@ -103,6 +104,7 @@ A few things worth setting in Radarr and Sonarr themselves:
 
 - Size limits. A 1080p profile can still grab a 50 GB remux. Settings, Quality sets a maximum size per quality (WEBDL-1080p, WEBRip-1080p, Bluray-1080p and so on), which keeps downloads to a sensible size for a laptop.
 - Authentication. Newer versions refuse connections when authentication is set to "Disabled for Local Addresses" without allowed hosts. Either turn authentication on, or add `localhost,127.0.0.1` to the allowed hosts. Layover's API key works either way.
+- Import Extra Files (Settings, Media Management, with Show Advanced on). Turn it on and list `srt,ass,ssa,sub,idx`, so subtitle files that come with a release are copied into your library along with the video.
 
 ### Using Browse
 
@@ -134,6 +136,33 @@ A show in your library can get its missing seasons without going through Browse.
 - Download ticked seasons asks Sonarr for them. If Sonarr already has the show, it switches those seasons on and searches. If it doesn't, the show is added with its existing folder as its path, so Sonarr uses the episodes already there instead of making a second folder. Only the seasons you ticked are monitored.
 - For that to work, the show's folder must sit directly inside one of Sonarr's root folders. If it doesn't, Layover tells you which folder to add as a root folder in Sonarr and sends nothing.
 - While a season downloads, a dimmed chip such as "Season 3 · Downloading 42%" follows the season chips. It becomes a normal season once the episodes are scanned in. Stop downloading next to it stops the seasons that haven't finished and leaves everything already on disk.
+
+### Download languages
+
+Radarr and Sonarr choose releases by name, so without help an anime can arrive with French subtitles only. Layover goes by each title's original language on TMDB, so the same setup works for anime, k-drama and Chinese animation.
+
+1. In Settings, Downloads, choose Download audio (Original language, English, or Don't mind) and Download subtitles (a language, or None).
+2. In each app's panel, press Set up language rules. After a confirmation, Layover creates custom formats named `Layover: ...` and three quality profiles, Layover Japanese, Layover Korean and Layover Chinese, each copied from the profile you chose. Your own profiles are not changed. Language rules in Sonarr need Sonarr v4.
+3. Press it again whenever you change Download audio or Download subtitles. It updates Layover's formats and profiles in place and keeps any scores you gave your own custom formats.
+
+How the rules score a release:
+
+- A release tagged with subtitles in another language, such as `VOSTFR`, or with audio in the wrong language, is refused.
+- A release with the wanted subtitles in its name, such as `ENG SUB`, is preferred, followed by the wanted audio and then dual audio.
+- Bundled tags such as `CHS&ENG` count as English subtitles, so they are not refused.
+- A release with no language tags is still allowed, since many good releases don't label everything.
+
+On Browse, a Quality profile picker sits above Download. For a Japanese, Korean or Chinese title it defaults to the matching Layover profile, with a line such as "Prefers Korean audio, English subtitles". Until the rules are set up, it uses your normal profile and suggests setting them up. Japanese animation is also added to Sonarr as an anime series.
+
+Choose release, beside Download, lists the releases Radarr or Sonarr can find right now, best first, with language chips (English subtitles, Dual audio, French subtitles), size, seeders, quality, indexer and age. Releases the rules refuse are dimmed with the reason. For shows, pick the season at the top. Searching the indexers can take up to a minute or so. Picking a release downloads that one. If you close the list without picking, a new title stays in Radarr or Sonarr but isn't monitored, and Cancel request removes it.
+
+When a download is imported, Layover reads its audio and subtitle tracks, plus any subtitle files next to it, and compares them with your choices. If something is missing, the message says so, for example "Frieren: Beyond Journey's End arrived without English subtitles", and the movie or show page keeps a warning with three choices:
+
+- Add a subtitle file opens the folder. An `.srt` named after the video, such as `Name.en.srt`, is picked up automatically.
+- Find another release, after a confirmation, marks the download as failed in Radarr or Sonarr so that release is not grabbed again, has them delete the files it brought in, and searches again. Layover itself never deletes a file.
+- Dismiss hides the warning.
+
+The rules only choose among what your indexers return. If most results come from one language's indexer, Choose release shows you what's actually on offer, and you can change which indexers are enabled in Prowlarr. Shows and movies already in Radarr or Sonarr keep their profile; to switch one, edit it in that app and choose a Layover profile. Don't rename the `Layover:` formats or profiles, because Layover finds them by name.
 
 While something downloads, the top of the Browse page shows its progress and time left. When Radarr or Sonarr moves the file into your library, the folder watcher scans it in and Layover says so.
 
@@ -186,6 +215,7 @@ Everything Layover stores is in `%LOCALAPPDATA%\Layover`:
 | `images\` | Downloaded artwork, including Browse posters |
 | `trickplay\` | Seek bar preview frames (can be deleted from Settings) |
 | `recommendations.json` | TMDB suggestions for Browse, kept for a day (deleted when recommendations are turned off) |
+| `download-checks.json` | Language warnings for new downloads, kept for 60 days |
 | `logs\` | Daily log files |
 
 Settings has buttons to open the logs and data folders. Uninstalling keeps this folder by default, so a reinstall picks up where you left off. The uninstaller asks whether to delete it.
@@ -215,7 +245,7 @@ Debug builds read the TMDB key from `.env` in the repo root. A key saved in Sett
 dotnet test
 ```
 
-There are two test projects. `Layover.Core.Tests` covers pure logic: the filename parser, watch rules, track selection, window placement and the Radarr and Sonarr rules (profile, folder and season choices). `Layover.Infrastructure.Tests` runs the scanner, database, metadata and download services against an in memory SQLite database, temporary folders, a fake TMDB and a fake Radarr and Sonarr, so it never touches the network.
+There are two test projects. `Layover.Core.Tests` covers pure logic: the filename parser, watch rules, track selection, window placement and the Radarr and Sonarr rules (profile, folder and season choices, and reading languages from release names). `Layover.Infrastructure.Tests` runs the scanner, database, metadata and download services against an in memory SQLite database, temporary folders, a fake TMDB and a fake Radarr and Sonarr, so it never touches the network.
 
 ### Building the installer
 

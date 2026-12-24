@@ -94,7 +94,31 @@ public record QueueItem(ArrApp App, int? TmdbId, int? TvdbId, string Title, stri
 /// <summary>A download Radarr or Sonarr moved into the library.</summary>
 /// <param name="Id">Radarr or Sonarr's history id, so the same import is reported once.</param>
 /// <param name="Episode">"S01E02" for an episode; null for a movie.</param>
-public record ImportedItem(ArrApp App, int Id, string Title, string? Episode, DateTime DateUtc);
+/// <param name="Path">Where the file landed, when Radarr or Sonarr says.</param>
+/// <param name="DownloadId">The download client's id, shared by the grab and its imports (to find another release).</param>
+/// <param name="OriginalLanguage">The title's original language as Radarr or Sonarr names it ("Japanese").</param>
+public record ImportedItem(ArrApp App, int Id, string Title, string? Episode, DateTime DateUtc,
+                           string? Path = null, string? DownloadId = null, string? OriginalLanguage = null);
+
+/// <summary>Choices for one request; anything left out uses the saved settings.</summary>
+/// <param name="ProfileId">The quality profile; null for the one chosen in Settings.</param>
+/// <param name="Anime">Shows only: add with Sonarr's Anime series type.</param>
+public record RequestOptions(int? ProfileId = null, bool Anime = false)
+{
+    public static readonly RequestOptions Default = new();
+}
+
+/// <summary>A release Radarr or Sonarr found, for picking by hand.</summary>
+/// <param name="Languages">The languages Radarr or Sonarr read from the name.</param>
+/// <param name="Rejections">Why Radarr or Sonarr wouldn't pick it on its own; it can still be downloaded.</param>
+public record ReleaseInfo(string Guid, int IndexerId, string Title, string Indexer, long Size, int? Seeders, string? Quality,
+                          int CustomFormatScore, IReadOnlyList<string> Languages, IReadOnlyList<string> Rejections, DateTime? PublishedUtc)
+{
+    public bool IsRejected => Rejections.Count > 0;
+
+    /// <summary>"English subtitles", "Dual audio": what the name says, in plain words.</summary>
+    public IReadOnlyList<string> Hints => ReleaseLanguageHints.Hints(Title);
+}
 
 /// <summary>Radarr or Sonarr could not be reached or refused a request. The message is written for the user.</summary>
 public class ArrException(string message, Exception? inner = null) : Exception(message, inner);

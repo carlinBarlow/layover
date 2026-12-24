@@ -25,6 +25,9 @@ public static class AppPaths
     /// <summary>TMDB's suggestions for each seed title, kept for a day (Browse's recommended rows).</summary>
     public static string Recommendations => Path.Combine(Root, "recommendations.json");
 
+    /// <summary>Downloads that arrived without the wanted audio or subtitles, for the detail pages' warning.</summary>
+    public static string DownloadChecks => Path.Combine(Root, "download-checks.json");
+
     public static void EnsureCreated()
     {
         Directory.CreateDirectory(Root);

@@ -351,8 +351,12 @@ public sealed class RecommendationServiceTests : IAsyncLifetime
         public Task<ArrOptions> GetOptionsAsync(ArrApp app, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<DownloadStatus> GetMovieStatusAsync(int tmdbId, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<DownloadStatus> GetSeriesStatusAsync(int tvdbId, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<AddOutcome> AddMovieAsync(int tmdbId, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<AddOutcome> AddSeriesAsync(int tvdbId, SeasonChoice seasons, IReadOnlyList<int>? picked = null, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<AddOutcome> AddMovieAsync(int tmdbId, RequestOptions? options = null, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<AddOutcome> AddSeriesAsync(int tvdbId, SeasonChoice seasons, IReadOnlyList<int>? picked = null, RequestOptions? options = null, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<string> SetUpLanguageRulesAsync(ArrApp app, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ReleaseInfo>> FindReleasesAsync(ArrApp app, int id, int? season, RequestOptions? options = null, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<AddOutcome> GrabReleaseAsync(ArrApp app, int id, int? season, ReleaseInfo release, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<AddOutcome> ReplaceDownloadAsync(ArrApp app, string downloadId, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<AddOutcome> AddSeasonsAsync(int tvdbId, IReadOnlyList<int> seasons, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<AddOutcome> RequestLibrarySeasonsAsync(int tvdbId, string showFolder, IReadOnlyList<int> seasons, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<CancelOutcome> CancelMovieAsync(int tmdbId, CancellationToken ct = default) => throw new NotSupportedException();

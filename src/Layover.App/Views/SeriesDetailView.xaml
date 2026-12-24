@@ -41,6 +41,8 @@
 
                             <TextBlock Text="{Binding AvailabilityNote}" Style="{StaticResource NoteText}" Foreground="{StaticResource DangerBrush}"/>
                             <TextBlock Text="{Binding StatusNote}" Style="{StaticResource NoteText}"/>
+                            <parts:DownloadChecksPanel DataContext="{Binding DownloadChecks}" Margin="0,12,0,0"
+                                                      Visibility="{Binding HasRows, Converter={StaticResource BoolToVisibility}}"/>
 
                             <StackPanel Orientation="Horizontal" Margin="0,24,0,0">
                                 <!-- Next episode: resume the one in progress, else the next unwatched one -->

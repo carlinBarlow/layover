@@ -2,6 +2,7 @@ using System.Windows.Threading;
 using CommunityToolkit.Mvvm.Messaging;
 using Layover.App.Messages;
 using Layover.Core.Downloads;
+using Layover.Core.Parsing;
 using Layover.Core.Services;
 using Microsoft.Extensions.Logging;
 
@@ -12,8 +13,12 @@ namespace Layover.App.Services;
 /// your library". The folder watcher normally scans the new file in by itself; when watching is turned off this
 /// starts the scan. Polls Radarr and Sonarr's history every 30 seconds while either is set up.
 /// </summary>
+/// <remarks>
+/// Each new file is also probed and compared with the download language settings; a file without the wanted audio
+/// or subtitles is noted in <see cref="IDownloadCheckStore"/> and the notice says what is missing.
+/// </remarks>
 public sealed class DownloadMonitor(IDownloadService downloads, ILibraryScanner scanner, ISettingsService settings,
-                                    ILogger<DownloadMonitor> log)
+                                    IMediaProbe probe, IDownloadCheckStore checks, ILogger<DownloadMonitor> log)
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(30);
 
@@ -33,11 +38,11 @@ public sealed class DownloadMonitor(IDownloadService downloads, ILibraryScanner 
         _sinceUtc = DateTime.UtcNow;   // only what arrives from now on
         _timer.Tick += async (_, _) => await CheckAsync();
         _timer.Start();
-        _announce.Tick += (_, _) =>
+        _announce.Tick += async (_, _) =>
         {
             if (scanner.IsScanning) return;   // try again shortly; the shell also holds notices during a scan
             _announce.Stop();
-            Announce();
+            await AnnounceAsync();
         };
     }
 
@@ -59,7 +64,7 @@ public sealed class DownloadMonitor(IDownloadService downloads, ILibraryScanner 
 
                 // Say so once the title is really in the library: after the watcher's scan, or our own
                 if (settings.Current.WatchLibraryFolders) { _announce.Stop(); _announce.Start(); }
-                else { await ScanAsync(); Announce(); }
+                else { await ScanAsync(); await AnnounceAsync(); }
             }
         }
         catch (Exception ex)
@@ -71,16 +76,67 @@ public sealed class DownloadMonitor(IDownloadService downloads, ILibraryScanner 
         finally { _checking = false; }
     }
 
-    private void Announce()
+    private async Task AnnounceAsync()
     {
         if (_toAnnounce.Count == 0) return;
-        var first = _toAnnounce[0];
-        var name = first.Episode is null ? first.Title : $"{first.Title} {first.Episode}";
-        var text = _toAnnounce.Count == 1
-            ? $"{name} was added to your library"
-            : $"{name} and {_toAnnounce.Count - 1} more were added to your library";
+        var items = _toAnnounce.ToList();
         _toAnnounce.Clear();
+
+        // A download missing the wanted languages is worth saying instead of the plain "added"
+        var problems = await CheckLanguagesAsync(items);
+        if (problems.Count > 0)
+        {
+            WeakReferenceMessenger.Default.Send(new NoticeMessage(problems[0]));
+            WeakReferenceMessenger.Default.Send(new LibraryChangedMessage());   // so an open detail page shows the warning
+            return;
+        }
+
+        var first = items[0];
+        var text = items.Count == 1
+            ? $"{Name(first)} was added to your library"
+            : $"{Name(first)} and {items.Count - 1} more were added to your library";
         WeakReferenceMessenger.Default.Send(new NoticeMessage(text));
+    }
+
+    private static string Name(ImportedItem item) => item.Episode is null ? item.Title : $"{item.Title} {item.Episode}";
+
+    /// <summary>
+    /// Probes each new file and compares its tracks (and subtitle files next to it) with the language settings.
+    /// Returns a notice for each download that is missing something, and remembers it for the detail pages.
+    /// </summary>
+    private async Task<List<string>> CheckLanguagesAsync(IReadOnlyList<ImportedItem> items)
+    {
+        var notices = new List<string>();
+        var s = settings.Current;
+        foreach (var group in items.Where(i => i.Path is not null && i.DownloadId is not null).GroupBy(i => (i.App, i.DownloadId!)))
+        {
+            var missing = new List<string>();
+            var paths = new List<string>();
+            foreach (var item in group)
+            {
+                MediaTechInfo? info;
+                try { info = await probe.ProbeAsync(item.Path!); }
+                catch (Exception ex) { log.LogDebug("Probing a new download failed: {Reason}", ex.Message); continue; }
+                if (info?.AudioLanguages is not { } audio) continue;
+
+                var subtitles = (info.SubtitleLanguages ?? [])
+                    .Concat(SubtitleFinder.FindSidecars(item.Path!).Where(f => !f.Forced).Select(f => f.Language))
+                    .ToList();
+                var gaps = LanguageCheck.Missing(audio, subtitles, s.DownloadAudio, s.DownloadSubtitleLanguage, item.OriginalLanguage);
+                if (gaps.Count == 0) continue;
+                missing.AddRange(gaps);
+                paths.Add(item.Path!);
+            }
+            if (missing.Count == 0) continue;
+
+            var first = group.First();
+            var title = group.Count() == 1 ? Name(first) : first.Title;
+            var distinct = missing.Distinct().ToList();
+            await checks.AddAsync(new DownloadCheck(first.App, group.Key.Item2, title, paths, distinct, DateTime.UtcNow));
+            notices.Add(LanguageCheck.Notice(title, distinct));
+            log.LogInformation("A download arrived without {Missing}", string.Join(" or ", distinct));
+        }
+        return notices;
     }
 
     private async Task ScanAsync()

@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Layover.App.Services;
 using Layover.Core.Downloads;
 using Layover.Core.Models;
 using Layover.Core.Services;
@@ -20,11 +21,15 @@ public partial class ArrSettingsViewModel : ObservableObject
     private IReadOnlyList<string> _libraryPaths = [];
     private bool _loading;
 
-    public ArrSettingsViewModel(ArrApp app, ISettingsService settings, IDownloadService downloads, ILogger log, Action changed)
+    private readonly IDialogService _dialogs;
+
+    public ArrSettingsViewModel(ArrApp app, ISettingsService settings, IDownloadService downloads, IDialogService dialogs,
+                                ILogger log, Action changed)
     {
         App = app;
         _settings = settings;
         _downloads = downloads;
+        _dialogs = dialogs;
         _log = log;
         _changed = changed;
         _url = app == ArrApp.Radarr ? settings.Current.RadarrUrl : settings.Current.SonarrUrl;
@@ -179,6 +184,36 @@ public partial class ArrSettingsViewModel : ObservableObject
         RootFolderWarning = NamingTip = null;
         Message = $"Removed. Layover no longer talks to {Name}.";
         _changed();
+    }
+
+    /// <summary>
+    /// Adds Layover's language formats and the Japanese, Korean and Chinese profiles to Radarr or Sonarr, or updates
+    /// them to the current download language settings. Asks first, since it changes the other app's setup.
+    /// </summary>
+    [RelayCommand]
+    private async Task SetUpLanguageRules()
+    {
+        var basis = SelectedProfile?.Name ?? "your quality profile";
+        if (!_dialogs.Confirm("Set up language rules",
+                $"Add language rules to {Name}?\n\n" +
+                $"Layover adds custom formats named \"{LanguageRules.Prefix}...\" that score releases by their audio and subtitle " +
+                $"languages, and three quality profiles (Layover Japanese, Layover Korean and Layover Chinese) copied from {basis}. " +
+                $"Browse picks the matching profile for anime, k-drama and Chinese titles.\n\n" +
+                "Running this again updates them to your current language choices. Nothing else in " + Name + " is changed.")) return;
+
+        IsBusy = true;
+        Message = "Setting up…";
+        try
+        {
+            Message = await _downloads.SetUpLanguageRulesAsync(App);
+            await LoadOptionsAsync();
+        }
+        catch (ArrException ex)
+        {
+            _log.LogInformation("Setting up language rules in {App} failed: {Reason}", Name, ex.Message);
+            Message = ex.Message;
+        }
+        finally { IsBusy = false; }
     }
 
     private async Task LoadOptionsAsync()

@@ -72,9 +72,21 @@
                             <ComboBox ItemsSource="{Binding SeasonChoices}" SelectedItem="{Binding SelectedSeasonChoice}" MinWidth="180"
                                       VerticalAlignment="Center" Margin="0,0,12,8" AutomationProperties.Name="Seasons to download"
                                       Visibility="{Binding ShowSeasonChoice, Converter={StaticResource BoolToVisibility}}"/>
+                            <!-- Which quality profile: a Layover language profile for anime, k-drama and Chinese titles -->
+                            <ComboBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}" MinWidth="180"
+                                      VerticalAlignment="Center" Margin="0,0,12,8" AutomationProperties.Name="Quality profile"
+                                      ToolTip="Quality profile"
+                                      Visibility="{Binding ShowProfileChoice, Converter={StaticResource BoolToVisibility}}"/>
+                            <Button Style="{StaticResource GhostButton}" Command="{Binding ChooseReleaseCommand}" Padding="20,10" Margin="0,0,12,8"
+                                    Content="Choose release…" AutomationProperties.Name="Choose release"
+                                    Visibility="{Binding IsAppReady, Converter={StaticResource BoolToVisibility}}"/>
                             <TextBlock Text="Loading…" Style="{StaticResource MetaText}" VerticalAlignment="Center" Margin="4,0,0,8"
                                        Visibility="{Binding IsLoading, Converter={StaticResource BoolToVisibility}}"/>
                         </WrapPanel>
+
+                        <TextBlock Text="{Binding ProfileNote}" Style="{StaticResource CaptionText}" Margin="0,0,0,4" TextWrapping="Wrap"
+                                   MaxWidth="760" HorizontalAlignment="Left"
+                                   Visibility="{Binding ShowProfileNote, Converter={StaticResource BoolToVisibility}}"/>
 
                         <!-- Season tick boxes for "Choose seasons…" -->
                         <ItemsControl ItemsSource="{Binding Seasons}" Margin="0,8,0,0" Focusable="False"

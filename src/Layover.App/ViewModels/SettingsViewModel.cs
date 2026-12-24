@@ -27,6 +27,12 @@ public sealed record LanguageOption(string? Code, string Name)
     public override string ToString() => Name;   // what the closed drop down and screen readers show
 }
 
+/// <summary>An entry in the download audio list.</summary>
+public sealed record DownloadAudioOption(DownloadAudio Audio, string Name)
+{
+    public override string ToString() => Name;
+}
+
 public partial class SettingsViewModel : ObservableObject, INavigationAware
 {
     // The languages most films and shows come with; a code typed into settings.json by hand is added on load
@@ -66,8 +72,8 @@ public partial class SettingsViewModel : ObservableObject, INavigationAware
                              IDownloadService downloads, IRecommendationService recommendations, ILogger<SettingsViewModel> log)
     {
         _recommendations = recommendations;
-        Radarr = new ArrSettingsViewModel(ArrApp.Radarr, settings, downloads, log, shell.RefreshDownloads);
-        Sonarr = new ArrSettingsViewModel(ArrApp.Sonarr, settings, downloads, log, shell.RefreshDownloads);
+        Radarr = new ArrSettingsViewModel(ArrApp.Radarr, settings, downloads, dialogs, log, shell.RefreshDownloads);
+        Sonarr = new ArrSettingsViewModel(ArrApp.Sonarr, settings, downloads, dialogs, log, shell.RefreshDownloads);
         _renames = renames;
         _gamepad = gamepad;
         WeakEventManager<GamepadService, EventArgs>.AddHandler(gamepad, nameof(GamepadService.ConnectionChanged),
@@ -92,6 +98,9 @@ public partial class SettingsViewModel : ObservableObject, INavigationAware
         SubtitleLanguages = LanguageList("Off", s.PreferredSubtitleLanguage);
         AudioLanguage = Find(AudioLanguages, s.PreferredAudioLanguage);
         SubtitleLanguage = Find(SubtitleLanguages, s.PreferredSubtitleLanguage);
+        DownloadSubtitleLanguages = LanguageList("None", s.DownloadSubtitleLanguage);
+        DownloadSubtitleLanguage = Find(DownloadSubtitleLanguages, s.DownloadSubtitleLanguage);
+        SelectedDownloadAudio = DownloadAudioOptions.First(o => o.Audio == s.DownloadAudio);
         MetadataLanguageOptions = MetadataLanguages.Select(l => new LanguageOption(l.Code, l.Name)).ToList();
         if (!MetadataLanguageOptions.Any(o => o.Code == s.MetadataLanguage))   // set by hand in settings.json
             MetadataLanguageOptions.Add(new LanguageOption(s.MetadataLanguage, s.MetadataLanguage));
@@ -478,6 +487,39 @@ public partial class SettingsViewModel : ObservableObject, INavigationAware
     {
         if (!_ready || value is null) return;
         _settings.Current.PreferredSubtitleLanguage = value.Code;
+        _ = SaveSettingsAsync();
+    }
+
+    // ------------------------------------------------------------------ download languages
+
+    /// <summary>What audio a download should have: the title's own language, English, or whatever comes.</summary>
+    public IReadOnlyList<DownloadAudioOption> DownloadAudioOptions { get; } =
+    [
+        new(DownloadAudio.Original, "Original language (Japanese for anime, Korean for k-drama)"),
+        new(DownloadAudio.English, "English (dubbed when there is one)"),
+        new(DownloadAudio.Any, "Don't mind"),
+    ];
+
+    [ObservableProperty]
+    private DownloadAudioOption? _selectedDownloadAudio;
+
+    /// <summary>The subtitles a download should have. "None" stops the subtitle rules and the check after import.</summary>
+    public IReadOnlyList<LanguageOption> DownloadSubtitleLanguages { get; private set; } = [];
+
+    [ObservableProperty]
+    private LanguageOption? _downloadSubtitleLanguage;
+
+    partial void OnSelectedDownloadAudioChanged(DownloadAudioOption? value)
+    {
+        if (!_ready || value is null) return;
+        _settings.Current.DownloadAudio = value.Audio;
+        _ = SaveSettingsAsync();
+    }
+
+    partial void OnDownloadSubtitleLanguageChanged(LanguageOption? value)
+    {
+        if (!_ready || value is null) return;
+        _settings.Current.DownloadSubtitleLanguage = value.Code;
         _ = SaveSettingsAsync();
     }
 

@@ -13,6 +13,7 @@ public sealed class DownloadService(ISettingsService settings, ILibraryFolderSer
                                     ILogger<DownloadService> log) : IDownloadService
 {
     public const string HttpClientName = "arr";
+    public const string SearchHttpClientName = "arr-search";
 
     public bool IsConfigured(ArrApp app) => !string.IsNullOrWhiteSpace(Key(app));
 
@@ -120,7 +121,7 @@ public sealed class DownloadService(ISettingsService settings, ILibraryFolderSer
 
     // ------------------------------------------------------------------ add
 
-    public async Task<AddOutcome> AddMovieAsync(int tmdbId, CancellationToken ct = default)
+    public async Task<AddOutcome> AddMovieAsync(int tmdbId, RequestOptions? options = null, CancellationToken ct = default)
     {
         if (!IsConfigured(ArrApp.Radarr)) return new(AddResult.NotConfigured, "Set up Radarr in Settings first.");
         var client = Client(ArrApp.Radarr);
@@ -131,20 +132,25 @@ public sealed class DownloadService(ISettingsService settings, ILibraryFolderSer
         var title = Text(movie, "title") ?? "This movie";
         if (Int(movie, "id") is > 0) return new(AddResult.AlreadyRequested, $"{title} is already in Radarr.");
 
-        var (profile, root) = await ChoicesAsync(ArrApp.Radarr, ct);
-        movie["qualityProfileId"] = profile;
-        movie["rootFolderPath"] = root;
-        movie["monitored"] = true;
-        movie["minimumAvailability"] = "released";
-        movie["addOptions"] = new JsonObject { ["searchForMovie"] = true };
-
+        await PrepareNewMovieAsync(movie, options, search: true, ct);
         var outcome = await PostAddAsync(client, "movie", movie, title, ct);
         log.LogInformation("Asked Radarr for TMDB movie {TmdbId}: {Result}", tmdbId, outcome.Result);
         return outcome;
     }
 
+    /// <summary>Our choices on top of Radarr's lookup. Without a search the movie is left unmonitored too.</summary>
+    private async Task PrepareNewMovieAsync(JsonObject movie, RequestOptions? options, bool search, CancellationToken ct)
+    {
+        var (profile, root) = await ChoicesAsync(ArrApp.Radarr, ct);
+        movie["qualityProfileId"] = options?.ProfileId ?? profile;
+        movie["rootFolderPath"] = root;
+        movie["monitored"] = search;
+        movie["minimumAvailability"] = "released";
+        movie["addOptions"] = new JsonObject { ["searchForMovie"] = search };
+    }
+
     public async Task<AddOutcome> AddSeriesAsync(int tvdbId, SeasonChoice seasons, IReadOnlyList<int>? picked = null,
-                                                 CancellationToken ct = default)
+                                                 RequestOptions? options = null, CancellationToken ct = default)
     {
         if (!IsConfigured(ArrApp.Sonarr)) return new(AddResult.NotConfigured, "Set up Sonarr in Settings first.");
         var client = Client(ArrApp.Sonarr);
@@ -163,19 +169,23 @@ public sealed class DownloadService(ISettingsService settings, ILibraryFolderSer
 
         var (profile, root) = await ChoicesAsync(ArrApp.Sonarr, ct);
         series["rootFolderPath"] = root;
-        await PrepareNewSeriesAsync(client, series, profile, ct);
+        await PrepareNewSeriesAsync(client, series, options?.ProfileId ?? profile, ct, options?.Anime == true);
 
         var outcome = await PostAddAsync(client, "series", series, title, ct);
-        log.LogInformation("Asked Sonarr for TVDB show {TvdbId} ({Seasons}): {Result}", tvdbId, seasons, outcome.Result);
+        log.LogInformation("Asked Sonarr for TVDB show {TvdbId} ({Seasons}{Anime}): {Result}", tvdbId, seasons,
+                           options?.Anime == true ? ", anime" : "", outcome.Result);
         return outcome;
     }
 
     /// <summary>What every new series gets: profile, season folders, a language profile on v3, and a search.</summary>
-    private static async Task PrepareNewSeriesAsync(ArrClient client, JsonObject series, int profile, CancellationToken ct)
+    /// <param name="search">False adds the show quietly (unmonitored, no search), for picking a release by hand.</param>
+    private static async Task PrepareNewSeriesAsync(ArrClient client, JsonObject series, int profile, CancellationToken ct,
+                                                    bool anime = false, bool search = true)
     {
         series["qualityProfileId"] = profile;
-        series["monitored"] = true;
+        series["monitored"] = search;
         series["seasonFolder"] = true;
+        if (anime) series["seriesType"] = "anime";
 
         // Sonarr v3 also needs a language profile; v4 dropped them (the endpoint may be gone or a stub)
         if ((await client.GetOptionalAsync("languageprofile", ct) as JsonArray)?.FirstOrDefault() is { } language
@@ -185,7 +195,7 @@ public sealed class DownloadService(ISettingsService settings, ILibraryFolderSer
         // No "monitor" option: Sonarr then follows the season flags, and searches only those seasons
         series["addOptions"] = new JsonObject
         {
-            ["searchForMissingEpisodes"] = true,
+            ["searchForMissingEpisodes"] = search,
             ["searchForCutoffUnmetEpisodes"] = false,
             ["ignoreEpisodesWithFiles"] = false,
             ["ignoreEpisodesWithoutFiles"] = false,
@@ -304,6 +314,232 @@ public sealed class DownloadService(ISettingsService settings, ILibraryFolderSer
         var root = ArrRules.PickRootFolder(options.RootFolders, app == ArrApp.Radarr ? s.RadarrRootFolder : s.SonarrRootFolder, libraries)
                    ?? throw new ArrException($"Add a root folder in {ArrRules.Name(app)} first (Settings, Media Management).");
         return (profile.Id, root.Path);
+    }
+
+    // ------------------------------------------------------------------ language rules
+
+    public async Task<string> SetUpLanguageRulesAsync(ArrApp app, CancellationToken ct = default)
+    {
+        var name = ArrRules.Name(app);
+        var client = Client(app);
+        var s = settings.Current;
+
+        // Sonarr v3 has no custom formats (it had release profiles instead)
+        if (await client.GetOptionalAsync("customformat", ct) is not JsonArray existing)
+            throw new ArrException($"This version of {name} has no custom formats. Language rules need Sonarr v4, or Radarr v3 or newer.");
+
+        // Formats: update ours in place by name, add the missing ones, never touch anyone else's
+        var formats = LanguageRules.Formats(s.DownloadSubtitleLanguage);
+        int added = 0, updated = 0;
+        foreach (var format in formats)
+        {
+            var body = FormatBody(format);
+            if (existing.FirstOrDefault(f => Text(f, "name") == format.Name) is { } match && Int(match, "id") is { } id)
+            {
+                body["id"] = id;
+                await client.PutAsync($"customformat/{id}", body, ct);
+                updated++;
+            }
+            else
+            {
+                var (status, response) = await client.PostAsync("customformat", body, ct);
+                if (status == HttpStatusCode.BadRequest)
+                    throw new ArrException($"{name} refused the format {format.Name}: {ArrClient.ErrorText(response) ?? "no reason given"}");
+                added++;
+            }
+        }
+
+        // Profiles: a copy of the chosen profile per original language, scoring every custom format
+        var allFormats = (await client.GetAsync("customformat", ct) as JsonArray ?? [])
+            .Select(f => (Id: Int(f, "id") ?? 0, Name: Text(f, "name") ?? "")).Where(f => f.Id > 0).ToList();
+        var profiles = (await client.GetAsync("qualityprofile", ct) as JsonArray ?? []).OfType<JsonObject>().ToList();
+        var choices = profiles.Select(p => new ArrProfile(Int(p, "id") ?? 0, Text(p, "name") ?? "")).Where(p => !LanguageRules.IsOurs(p.Name)).ToList();
+        var basis = ArrRules.PickProfile(choices, app == ArrApp.Radarr ? s.RadarrQualityProfileId : s.SonarrQualityProfileId)
+                    ?? throw new ArrException($"{name} has no quality profile to copy.");
+        var basisBody = profiles.First(p => Int(p, "id") == basis.Id);
+
+        foreach (var language in LanguageRules.ProfileLanguages)
+        {
+            var target = LanguageRules.Profile(language, s.DownloadAudio, s.DownloadSubtitleLanguage);
+            var current = profiles.FirstOrDefault(p => Text(p, "name") == target.Name);
+            var body = (JsonObject)(current ?? basisBody).DeepClone();
+            if (current is null) body.Remove("id");
+            body["name"] = target.Name;
+            body["minFormatScore"] = 0;
+            var oldScores = (body["formatItems"] as JsonArray ?? []).ToDictionary(i => Int(i, "format") ?? 0, i => Int(i, "score") ?? 0);
+            body["formatItems"] = new JsonArray(allFormats.Select(f => (JsonNode?)new JsonObject
+            {
+                ["format"] = f.Id,
+                ["name"] = f.Name,
+                ["score"] = LanguageRules.IsOurs(f.Name) ? target.Scores.GetValueOrDefault(f.Name) : oldScores.GetValueOrDefault(f.Id),
+            }).ToArray());
+            // Radarr profiles also filter by the language Radarr reads from a name, which it guesses as English
+            // when there is no tag; Any leaves the decision to the formats above
+            if (body.ContainsKey("language")) body["language"] = new JsonObject { ["id"] = -1, ["name"] = "Any" };
+
+            if (current is not null && Int(current, "id") is { } id) await client.PutAsync($"qualityprofile/{id}", body, ct);
+            else
+            {
+                var (status, response) = await client.PostAsync("qualityprofile", body, ct);
+                if (status == HttpStatusCode.BadRequest)
+                    throw new ArrException($"{name} refused the profile {target.Name}: {ArrClient.ErrorText(response) ?? "no reason given"}");
+            }
+        }
+
+        log.LogInformation("Language rules in {App}: {Added} format(s) added, {Updated} updated, profiles based on {Basis}", name, added, updated, basis.Name);
+        var languages = string.Join(", ", LanguageRules.ProfileLanguages.Select(ReleaseLanguageHints.NameOf).SkipLast(1))
+                        + " and " + ReleaseLanguageHints.NameOf(LanguageRules.ProfileLanguages[^1]);
+        return $"Language rules are set up in {name}: profiles for {languages} titles, copied from {basis.Name}.";
+    }
+
+    private static JsonObject FormatBody(LanguageFormat format) => new()
+    {
+        ["name"] = format.Name,
+        ["includeCustomFormatWhenRenaming"] = false,
+        ["specifications"] = new JsonArray(format.Conditions.Select(c => (JsonNode?)new JsonObject
+        {
+            ["name"] = c.Name,
+            ["implementation"] = "ReleaseTitleSpecification",
+            ["negate"] = c.Negate,
+            ["required"] = true,
+            ["fields"] = new JsonArray(new JsonObject { ["name"] = "value", ["value"] = c.Regex }),
+        }).ToArray()),
+    };
+
+    // ------------------------------------------------------------------ picking a release
+
+    public async Task<IReadOnlyList<ReleaseInfo>> FindReleasesAsync(ArrApp app, int id, int? season, RequestOptions? options = null,
+                                                                   CancellationToken ct = default)
+    {
+        var client = Client(app);
+        var path = app == ArrApp.Radarr
+            ? $"release?movieId={await MovieIdAsync(client, id, options, ct)}"
+            : $"release?seriesId={await SeriesIdAsync(client, id, options, ct)}&seasonNumber={season ?? 1}";
+
+        var releases = await Client(app, search: true).GetAsync(path, ct) as JsonArray ?? [];
+        log.LogInformation("{App} found {Count} release(s) to pick from", ArrRules.Name(app), releases.Count);
+        return releases.Select(Release).Where(r => r.Guid.Length > 0)
+            .OrderBy(r => r.IsRejected).ThenByDescending(r => r.CustomFormatScore).ThenByDescending(r => r.Seeders ?? 0)
+            .ToList();
+    }
+
+    /// <summary>Radarr's id for a movie, adding it quietly (no search, unmonitored) when it isn't there yet.</summary>
+    private async Task<int> MovieIdAsync(ArrClient client, int tmdbId, RequestOptions? options, CancellationToken ct)
+    {
+        if ((await client.GetAsync($"movie?tmdbId={tmdbId}", ct) as JsonArray)?.FirstOrDefault() is { } movie && Int(movie, "id") is { } id)
+            return id;
+        if (await client.GetOptionalAsync($"movie/lookup/tmdb?tmdbId={tmdbId}", ct) is not JsonObject lookup)
+            throw new ArrException("Radarr couldn't find this movie.");
+        await PrepareNewMovieAsync(lookup, options, search: false, ct);
+        return await PostNewAsync(client, "movie", lookup, ct);
+    }
+
+    /// <summary>Sonarr's id for a show, adding it quietly (no search, nothing monitored) when it isn't there yet.</summary>
+    private async Task<int> SeriesIdAsync(ArrClient client, int tvdbId, RequestOptions? options, CancellationToken ct)
+    {
+        if ((await client.GetAsync($"series?tvdbId={tvdbId}", ct) as JsonArray)?.FirstOrDefault() is { } series && Int(series, "id") is { } id)
+            return id;
+        if ((await client.GetAsync($"series/lookup?term=tvdb:{tvdbId}", ct) as JsonArray)?.FirstOrDefault() is not JsonObject lookup)
+            throw new ArrException("Sonarr couldn't find this show.");
+        foreach (var season in (lookup["seasons"] as JsonArray ?? []).OfType<JsonObject>()) season["monitored"] = false;
+        var (profile, root) = await ChoicesAsync(ArrApp.Sonarr, ct);
+        lookup["rootFolderPath"] = root;
+        await PrepareNewSeriesAsync(client, lookup, options?.ProfileId ?? profile, ct, options?.Anime == true, search: false);
+        return await PostNewAsync(client, "series", lookup, ct);
+    }
+
+    private static async Task<int> PostNewAsync(ArrClient client, string path, JsonObject body, CancellationToken ct)
+    {
+        var (status, response) = await client.PostAsync(path, body, ct);
+        if (status == HttpStatusCode.BadRequest) throw new ArrException(ArrClient.ErrorText(response) ?? "The request was refused.");
+        return Int(response, "id") ?? throw new ArrException("The new title didn't come back with an id.");
+    }
+
+    private static ReleaseInfo Release(JsonNode? r) => new(
+        Text(r, "guid") ?? "",
+        Int(r, "indexerId") ?? 0,
+        Text(r, "title") ?? "Untitled release",
+        Text(r, "indexer") ?? "",
+        Long(r, "size") ?? 0,
+        Int(r, "seeders"),
+        Text(r?["quality"]?["quality"], "name"),
+        Int(r, "customFormatScore") ?? 0,
+        (r?["languages"] as JsonArray ?? []).Select(l => Text(l, "name")).OfType<string>().ToList(),
+        (r?["rejections"] as JsonArray ?? []).Select(x => x is JsonValue v && v.TryGetValue<string>(out var t) ? t : Text(x, "reason"))
+            .OfType<string>().ToList(),
+        DateTime.TryParse(Text(r, "publishDate"), CultureInfo.InvariantCulture,
+                          DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d) ? d : null);
+
+    public async Task<AddOutcome> GrabReleaseAsync(ArrApp app, int id, int? season, ReleaseInfo release, CancellationToken ct = default)
+    {
+        var client = Client(app);
+        var (status, response) = await client.PostAsync("release", new JsonObject { ["guid"] = release.Guid, ["indexerId"] = release.IndexerId }, ct);
+        if (status == HttpStatusCode.BadRequest)
+            return new(AddResult.Failed, ArrClient.ErrorText(response) ?? $"{ArrRules.Name(app)} couldn't download that release.");
+
+        // Monitor what was picked, so Radarr or Sonarr imports it and looks after it from now on
+        if (app == ArrApp.Radarr)
+        {
+            if ((await client.GetAsync($"movie?tmdbId={id}", ct) as JsonArray)?.FirstOrDefault() is JsonObject movie && Int(movie, "id") is { } movieId
+                && !Bool(movie, "monitored"))
+            {
+                movie["monitored"] = true;
+                await client.PutAsync($"movie/{movieId}", movie, ct);
+            }
+        }
+        else if ((await client.GetAsync($"series?tvdbId={id}", ct) as JsonArray)?.FirstOrDefault() is JsonObject series && Int(series, "id") is { } seriesId)
+        {
+            series["monitored"] = true;
+            foreach (var s in (series["seasons"] as JsonArray ?? []).OfType<JsonObject>())
+                if (Int(s, "seasonNumber") == (season ?? 1)) s["monitored"] = true;
+            await client.PutAsync($"series/{seriesId}", series, ct);
+        }
+
+        log.LogInformation("Picked a release by hand in {App} ({Size} bytes, score {Score})", ArrRules.Name(app), release.Size, release.CustomFormatScore);
+        return new(AddResult.Added, $"Downloading {release.Title}");
+    }
+
+    // ------------------------------------------------------------------ replacing a download
+
+    public async Task<AddOutcome> ReplaceDownloadAsync(ArrApp app, string downloadId, CancellationToken ct = default)
+    {
+        var name = ArrRules.Name(app);
+        var client = Client(app);
+        var page = await client.GetAsync($"history?page=1&pageSize=100&downloadId={Uri.EscapeDataString(downloadId)}", ct);
+        var records = (page?["records"] as JsonArray ?? page as JsonArray ?? []).ToList();
+        var grabs = records.Where(r => r?["eventType"]?.ToString() is "grabbed" or "1").ToList();
+        var imports = records.Where(IsImport).ToList();
+        if (grabs.Count == 0) return new(AddResult.NotFound, $"{name} no longer has the history of that download, so it can't look for another one.");
+
+        // Failed: Radarr or Sonarr blocklists this release so it isn't picked again
+        foreach (var id in grabs.Select(g => Int(g, "id")).OfType<int>().Distinct())
+            await client.PostAsync($"history/failed/{id}", new JsonObject(), ct);
+
+        if (app == ArrApp.Radarr)
+        {
+            var movieIds = records.Select(r => Int(r, "movieId")).OfType<int>().Distinct().ToList();
+            var paths = imports.Select(i => Text(i?["data"], "importedPath")).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var movieId in movieIds)
+                foreach (var file in await client.GetAsync($"moviefile?movieId={movieId}", ct) as JsonArray ?? [])
+                    if (Text(file, "path") is { } p && paths.Contains(p) && Int(file, "id") is { } fileId)
+                        await client.DeleteAsync($"moviefile/{fileId}", ct);
+            if (movieIds.Count > 0)
+                await client.PostAsync("command", new JsonObject { ["name"] = "MoviesSearch", ["movieIds"] = new JsonArray(movieIds.Select(i => (JsonNode?)i).ToArray()) }, ct);
+        }
+        else
+        {
+            var episodeIds = imports.Select(i => Int(i, "episodeId")).OfType<int>().Distinct().ToList();
+            var fileIds = new HashSet<int>();
+            foreach (var episodeId in episodeIds)
+                if (Int(await client.GetAsync($"episode/{episodeId}", ct), "episodeFileId") is > 0 and var fileId)
+                    fileIds.Add(fileId);
+            foreach (var fileId in fileIds) await client.DeleteAsync($"episodefile/{fileId}", ct);
+            if (episodeIds.Count > 0)
+                await client.PostAsync("command", new JsonObject { ["name"] = "EpisodeSearch", ["episodeIds"] = new JsonArray(episodeIds.Select(i => (JsonNode?)i).ToArray()) }, ct);
+        }
+
+        log.LogInformation("Replaced a download in {App}: {Grabs} grab(s) marked failed, {Imports} import(s) removed", name, grabs.Count, imports.Count);
+        return new(AddResult.Added, $"Asked {name} for another release. The old one won't be picked again.");
     }
 
     // ------------------------------------------------------------------ cancel
@@ -434,7 +670,8 @@ public sealed class DownloadService(ISettingsService settings, ILibraryFolderSer
             var list = await Client(ArrApp.Radarr).GetAsync($"history/since?date={date}&includeMovie=true", ct) as JsonArray ?? [];
             foreach (var h in list.Where(IsImport))
                 items.Add(new ImportedItem(ArrApp.Radarr, Int(h, "id") ?? 0,
-                    Text(h?["movie"], "title") ?? Text(h, "sourceTitle") ?? "A movie", null, Date(h)));
+                    Text(h?["movie"], "title") ?? Text(h, "sourceTitle") ?? "A movie", null, Date(h),
+                    Text(h?["data"], "importedPath"), Text(h, "downloadId"), Text(h?["movie"]?["originalLanguage"], "name")));
         }
         if (IsConfigured(ArrApp.Sonarr))
         {
@@ -445,7 +682,8 @@ public sealed class DownloadService(ISettingsService settings, ILibraryFolderSer
                 var code = Int(episode, "seasonNumber") is { } season && Int(episode, "episodeNumber") is { } number
                     ? ArrRules.EpisodeCode(season, number) : null;
                 items.Add(new ImportedItem(ArrApp.Sonarr, Int(h, "id") ?? 0,
-                    Text(h?["series"], "title") ?? Text(h, "sourceTitle") ?? "An episode", code, Date(h)));
+                    Text(h?["series"], "title") ?? Text(h, "sourceTitle") ?? "An episode", code, Date(h),
+                    Text(h?["data"], "importedPath"), Text(h, "downloadId"), Text(h?["series"]?["originalLanguage"], "name")));
             }
         }
         return items.OrderByDescending(i => i.DateUtc).ToList();
@@ -459,13 +697,14 @@ public sealed class DownloadService(ISettingsService settings, ILibraryFolderSer
 
     private string? Key(ArrApp app) => app == ArrApp.Radarr ? settings.Current.RadarrApiKey : settings.Current.SonarrApiKey;
 
-    private ArrClient Client(ArrApp app)
+    /// <param name="search">For release searches, which go out to every indexer and get a longer timeout.</param>
+    private ArrClient Client(ArrApp app, bool search = false)
     {
         var key = Key(app);
         if (string.IsNullOrWhiteSpace(key)) throw new ArrException($"Set up {ArrRules.Name(app)} in Settings first.");
         var url = ArrRules.NormalizeUrl(app == ArrApp.Radarr ? settings.Current.RadarrUrl : settings.Current.SonarrUrl)
                   ?? ArrRules.DefaultUrl(app);
-        return new ArrClient(http.CreateClient(HttpClientName), app, url, key.Trim());
+        return new ArrClient(http.CreateClient(search ? SearchHttpClientName : HttpClientName), app, url, key.Trim());
     }
 
     private static double Progress(JsonNode? record)

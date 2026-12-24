@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Layover.App.Playback;
 using Layover.App.Services;
+using Layover.App.ViewModels.Items;
 using Layover.Core;
 using Layover.Core.Models;
 using Layover.Core.Services;
@@ -13,9 +14,13 @@ namespace Layover.App.ViewModels;
 /// <summary>The movie page: backdrop, poster, details and actions.</summary>
 public partial class MovieDetailViewModel(ILibraryReader reader, IMetadataService metadata, IDialogService dialogs,
                                           IPlaybackLauncher player, IMediaInfoService mediaInfo, IPlaybackStateService playback,
-                                          LibraryActions actions, IExtrasService extras, ILogger<MovieDetailViewModel> log)
+                                          LibraryActions actions, IExtrasService extras, IDownloadCheckStore checks,
+                                          IDownloadService downloads, ILibraryScanner scanner, ILogger<MovieDetailViewModel> log)
     : DetailPageViewModel(metadata, dialogs, extras, player, log)
 {
+    /// <summary>"This movie arrived without English subtitles", from the check after a download.</summary>
+    public DownloadChecksViewModel DownloadChecks { get; } = new(checks, downloads, dialogs, scanner, log);
+
     [RelayCommand]
     private Task AddToFlightQueue() =>
         Movie is { } m ? actions.AddToFlightQueueAsync(LibraryItemKind.Movie, [m.Id]) : Task.CompletedTask;
@@ -82,6 +87,8 @@ public partial class MovieDetailViewModel(ILibraryReader reader, IMetadataServic
         Movie = await reader.GetMovieAsync(ItemId);
         IsGone = Movie is null;
         if (Movie is null) return;
+        var file = Movie.FilePath;
+        await DownloadChecks.LoadAsync(c => c.App == Layover.Core.Downloads.ArrApp.Radarr && c.Covers(file));
 
         if (Movie.VideoInfo is not null || Movie.AudioInfo is not null)
             TechInfo = new MediaTechInfo(Movie.VideoInfo, Movie.AudioInfo);

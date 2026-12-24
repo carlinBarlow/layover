@@ -1,0 +1,31 @@
+<UserControl x:Class="Layover.App.Views.Parts.DownloadChecksPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- DataContext: a DownloadChecksViewModel. Downloads that arrived without the wanted audio or subtitles. -->
+    <ItemsControl ItemsSource="{Binding Rows}" Focusable="False" MaxWidth="760" HorizontalAlignment="Left">
+        <ItemsControl.ItemTemplate>
+            <DataTemplate>
+                <Border Background="{StaticResource SurfaceRaisedBrush}" CornerRadius="8" Padding="14,10" Margin="0,0,0,8"
+                        BorderBrush="{StaticResource DangerBrush}" BorderThickness="1,0,0,0">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE7BA;" Style="{StaticResource IconText}" FontSize="14" VerticalAlignment="Top"
+                                       Margin="0,2,10,0" Foreground="{StaticResource DangerBrush}"/>
+                            <TextBlock Text="{Binding Text}" Style="{StaticResource BodyText}" TextWrapping="Wrap" MaxWidth="680"
+                                       AutomationProperties.LiveSetting="Polite"/>
+                        </StackPanel>
+                        <WrapPanel Margin="24,8,0,0">
+                            <Button Style="{StaticResource ChipButton}" Content="Add a subtitle file" Margin="0,0,8,0"
+                                    Command="{Binding AddSubtitleFileCommand}"
+                                    ToolTip="Opens the folder, so you can put a subtitle file next to the video"/>
+                            <Button Style="{StaticResource ChipButton}" Content="Find another release" Margin="0,0,8,0"
+                                    Command="{Binding FindAnotherCommand}"/>
+                            <Button Style="{StaticResource ChipButton}" Content="Dismiss"
+                                    Command="{Binding DismissCommand}" AutomationProperties.Name="Dismiss this warning"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+            </DataTemplate>
+        </ItemsControl.ItemTemplate>
+    </ItemsControl>
+</UserControl>

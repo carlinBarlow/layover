@@ -57,6 +57,12 @@ public class AppSettings
     public int? SonarrQualityProfileId { get; set; }
     public string? SonarrRootFolder { get; set; }
 
+    /// <summary>For titles not in English: the audio the language rules prefer.</summary>
+    public Downloads.DownloadAudio DownloadAudio { get; set; } = Downloads.DownloadAudio.Original;
+
+    /// <summary>Two letter code of the subtitles the language rules look for; null for "don't mind".</summary>
+    public string? DownloadSubtitleLanguage { get; set; } = "en";
+
     /// <summary>
     /// Recommended rows on Browse. Sends the TMDB ids of watched and recently added titles to TMDB to ask
     /// for similar ones; nothing else leaves the PC.
