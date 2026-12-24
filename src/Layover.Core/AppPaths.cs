@@ -22,6 +22,9 @@ public static class AppPaths
     /// <summary>Seek bar preview frames, one folder per title.</summary>
     public static string Trickplay => Path.Combine(Root, "trickplay");
 
+    /// <summary>TMDB's suggestions for each seed title, kept for a day (Browse's recommended rows).</summary>
+    public static string Recommendations => Path.Combine(Root, "recommendations.json");
+
     public static void EnsureCreated()
     {
         Directory.CreateDirectory(Root);

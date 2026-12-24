@@ -418,6 +418,49 @@ public sealed class LibraryReader(IDbContextFactory<LayoverDbContext> dbFactory)
         return new LibraryTmdbIds(movies.ToHashSet(), shows.ToHashSet());
     }
 
+    public async Task<IReadOnlyList<TasteFact>> GetTasteFactsAsync(CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var facts = new List<TasteFact>();
+
+        var movieStates = await StatesAsync(db, MediaKind.Movie, ct);
+        var movies = await db.Movies.AsNoTracking().Where(m => m.TmdbId != null && !m.IsMissing)
+            .Select(m => new { m.Id, TmdbId = m.TmdbId!.Value, m.Title, m.DateAddedUtc })
+            .ToListAsync(ct);
+        foreach (var m in movies)
+        {
+            var st = movieStates.GetValueOrDefault(m.Id);
+            facts.Add(new TasteFact(BrowseKind.Movie, m.TmdbId, m.Title, m.DateAddedUtc, st?.LastPlayedUtc,
+                                    Watched: st?.IsWatched ?? false, Progress: st?.Progress ?? 0));
+        }
+
+        var shows = await db.Series.AsNoTracking().Where(s => s.TmdbId != null && !s.IsMissing)
+            .Select(s => new { s.Id, TmdbId = s.TmdbId!.Value, s.Title, s.DateAddedUtc })
+            .ToListAsync(ct);
+        if (shows.Count == 0) return facts;
+
+        var showIds = shows.Select(s => s.Id).ToList();
+        var episodes = (await db.Episodes.AsNoTracking()
+                .Where(e => !e.IsMissing && showIds.Contains(e.SeriesId))
+                .Select(e => new { e.Id, e.SeriesId, e.DateAddedUtc })
+                .ToListAsync(ct))
+            .ToLookup(e => e.SeriesId);
+        var episodeStates = await StatesAsync(db, MediaKind.Episode, ct);
+
+        foreach (var s in shows)
+        {
+            var eps = episodes[s.Id].ToList();
+            var states = eps.Select(e => episodeStates.GetValueOrDefault(e.Id)).OfType<State>().ToList();
+            facts.Add(new TasteFact(BrowseKind.Show, s.TmdbId, s.Title,
+                                    eps.Count > 0 ? eps.Max(e => e.DateAddedUtc) : s.DateAddedUtc,
+                                    states.Max(st => st.LastPlayedUtc),
+                                    Episodes: eps.Count,
+                                    WatchedEpisodes: states.Count(st => st.IsWatched),
+                                    Started: states.Any(st => st.IsWatched || st.PositionMs > 0)));
+        }
+        return facts;
+    }
+
     public async Task<IReadOnlyList<SearchEntry>> GetSearchEntriesAsync(CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);

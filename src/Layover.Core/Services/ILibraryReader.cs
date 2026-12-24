@@ -44,6 +44,9 @@ public interface ILibraryReader
 
     /// <summary>TMDB ids of every movie and show in the library (not missing), for Browse's "In library" badges.</summary>
     Task<LibraryTmdbIds> GetTmdbIdsAsync(CancellationToken ct = default);
+
+    /// <summary>Watch history and dates for every matched movie and show (not missing), for recommendations.</summary>
+    Task<IReadOnlyList<TasteFact>> GetTasteFactsAsync(CancellationToken ct = default);
 }
 
 public record LibraryTmdbIds(IReadOnlySet<int> Movies, IReadOnlySet<int> Shows);

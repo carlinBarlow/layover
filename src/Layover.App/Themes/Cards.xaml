@@ -225,11 +225,24 @@
 
     <!-- ===== Browse card: a TMDB poster with an "In library" or "Downloading" badge ===== -->
 
+    <!-- Tag carries the row (or, for search results, the page). Recommendation rows add Not interested on right
+         click; other cards have no menu. The hover text says why a title was recommended. -->
     <DataTemplate x:Key="BrowseCardTemplate" DataType="{x:Type items:BrowseItemViewModel}">
         <Button Style="{StaticResource CardButton}" Width="160" Margin="8,8,8,12"
                 AutomationProperties.Name="{Binding Title}"
+                AutomationProperties.HelpText="{Binding Reason}"
+                ToolTip="{Binding Reason}"
+                Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                ContextMenuService.IsEnabled="{Binding Tag.IsRecommendation, RelativeSource={RelativeSource Self}, FallbackValue=False}"
                 Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                 CommandParameter="{Binding}">
+            <Button.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="Not interested" Icon="&#xED1A;"
+                              Command="{Binding PlacementTarget.Tag.HideCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding}"/>
+                </ContextMenu>
+            </Button.ContextMenu>
             <StackPanel>
                 <Border Height="240" CornerRadius="8" ClipToBounds="True">
                     <Border.Clip>

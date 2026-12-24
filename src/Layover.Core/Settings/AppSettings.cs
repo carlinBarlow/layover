@@ -56,4 +56,10 @@ public class AppSettings
     public string? SonarrApiKey { get; set; }
     public int? SonarrQualityProfileId { get; set; }
     public string? SonarrRootFolder { get; set; }
+
+    /// <summary>
+    /// Recommended rows on Browse. Sends the TMDB ids of watched and recently added titles to TMDB to ask
+    /// for similar ones; nothing else leaves the PC.
+    /// </summary>
+    public bool RecommendationsEnabled { get; set; } = true;
 }

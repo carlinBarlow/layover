@@ -7,7 +7,9 @@ public enum BrowseList { Trending, PopularMovies, PopularShows, TopRatedMovies, 
 
 /// <summary>A movie or show from TMDB that may or may not be in the library.</summary>
 /// <param name="PosterPath">TMDB image path ("/abc.jpg"); turn it into a file with <see cref="IBrowseService.GetPosterAsync"/>.</param>
-public record BrowseItem(BrowseKind Kind, int TmdbId, string Title, int? Year, string? Overview, string? PosterPath, double? Rating);
+/// <param name="VoteCount">How many TMDB users rated it; recommendations drop titles with very few.</param>
+public record BrowseItem(BrowseKind Kind, int TmdbId, string Title, int? Year, string? Overview, string? PosterPath, double? Rating,
+                         int VoteCount = 0);
 
 public record BrowseSeason(int Number, string Name, int EpisodeCount, int? Year);
 

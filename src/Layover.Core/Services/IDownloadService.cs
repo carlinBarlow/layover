@@ -52,9 +52,21 @@ public interface IDownloadService
     /// </summary>
     Task<CancelOutcome> CancelSeriesAsync(int tvdbId, CancellationToken ct = default);
 
+    /// <summary>
+    /// TMDB ids of every movie in Radarr and every show in Sonarr, so recommendations can leave out what is
+    /// already requested. An app that isn't set up gives an empty set. Sonarr versions that don't give a show's
+    /// TMDB id leave it out.
+    /// </summary>
+    Task<RequestedIds> GetRequestedIdsAsync(CancellationToken ct = default);
+
     /// <summary>Everything downloading or waiting, from both apps (an app that isn't set up is skipped).</summary>
     Task<IReadOnlyList<QueueItem>> GetQueueAsync(CancellationToken ct = default);
 
     /// <summary>Downloads moved into the library since a time, newest first.</summary>
     Task<IReadOnlyList<ImportedItem>> GetImportsSinceAsync(DateTime sinceUtc, CancellationToken ct = default);
+}
+
+public record RequestedIds(IReadOnlySet<int> Movies, IReadOnlySet<int> Shows)
+{
+    public static readonly RequestedIds None = new(new HashSet<int>(), new HashSet<int>());
 }

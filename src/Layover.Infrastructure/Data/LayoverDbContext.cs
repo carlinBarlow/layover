@@ -15,6 +15,7 @@ public class LayoverDbContext(DbContextOptions<LayoverDbContext> options) : DbCo
     public DbSet<PlaybackState> PlaybackStates => Set<PlaybackState>();
     public DbSet<Collection> Collections => Set<Collection>();
     public DbSet<CollectionItem> CollectionItems => Set<CollectionItem>();
+    public DbSet<HiddenRecommendation> HiddenRecommendations => Set<HiddenRecommendation>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder b)
     {
@@ -23,6 +24,7 @@ public class LayoverDbContext(DbContextOptions<LayoverDbContext> options) : DbCo
         b.Properties<MediaKind>().HaveConversion<string>();
         b.Properties<MetadataStatus>().HaveConversion<string>();
         b.Properties<LibraryItemKind>().HaveConversion<string>();
+        b.Properties<BrowseKind>().HaveConversion<string>();
 
         // SQLite has no time zone, so DateTimes come back as Unspecified; every DateTime here is UTC
         b.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
@@ -84,6 +86,11 @@ public class LayoverDbContext(DbContextOptions<LayoverDbContext> options) : DbCo
         {
             e.HasIndex(x => new { x.CollectionId, x.Kind, x.MediaId }).IsUnique();
             e.HasIndex(x => new { x.Kind, x.MediaId });   // watched items leaving the Flight Queue
+        });
+
+        b.Entity<HiddenRecommendation>(e =>
+        {
+            e.HasIndex(x => new { x.Kind, x.TmdbId }).IsUnique();
         });
     }
 

@@ -21,7 +21,7 @@ Layover turns folders of downloaded video into a browsable poster library, in th
 - Subtitles and audio: External `.srt`, `.ass`, `.ssa`, `.vtt` and `.sub`/`.idx` files are found automatically. Preferred audio and subtitle languages are applied on their own, forced subtitles come on for foreign language scenes, and the tracks you pick are remembered for each title.
 - Missing drives: Titles on an unplugged drive are marked "Drive not connected" instead of being removed, and the library is rescanned when the drive returns. Watch history is never lost.
 - Tidy file names: Settings can suggest names that follow the naming guide for messy files, such as `Heat.1995.1080p.BluRay.mkv` to `Heat (1995)\Heat (1995).mkv`. You review every change and choose which to apply. Subtitles and extras named after a file are renamed with it, and watch history stays.
-- Browse and download (optional): If you run Radarr and Sonarr on the same PC, a Browse page lists trending, popular and top rated titles from TMDB, with search. One button asks Radarr or Sonarr for a movie or for the seasons of a show you pick, then shows Requested, Downloading 42% and finally In library. More seasons of a show can be added later from the same page. Changed your mind? Cancel request stops the download and takes the title back out of Radarr or Sonarr, without deleting anything already in your library. For a show you already have some of, it only stops the seasons that haven't finished. Layover never downloads anything itself.
+- Browse and download (optional): If you run Radarr and Sonarr on the same PC, a Browse page lists trending, popular and top rated titles from TMDB, with search. One button asks Radarr or Sonarr for a movie or for the seasons of a show you pick, then shows Requested, Downloading 42% and finally In library. More seasons can be added later, and a request can be cancelled without deleting anything already in your library. Layover never downloads anything itself. See [Browse and download](#browse-and-download).
 - Read only by default: Layover never writes to your media folders unless you use Tidy file names. Radarr and Sonarr write their own downloads.
 
 ## Requirements
@@ -89,14 +89,32 @@ Movies\
 
 Browse is optional and stays hidden until you connect Radarr (movies) or Sonarr (shows). Both must run on the same PC as Layover, along with an indexer manager such as Prowlarr and a download client. Layover only talks to them; finding releases, downloading and quality choices all stay in those apps.
 
+### Setting up
+
 1. In Radarr and Sonarr, add your Layover library folders as root folders (Settings, Media Management): your Movies folder in Radarr and your TV Shows folder in Sonarr.
-2. Optional but recommended: set the folder formats so new folders carry the TMDB id, which makes matching exact.
+2. Optional but recommended: set the folder formats so new folders carry the TMDB id, which makes matching exact. In Sonarr the folder format only appears after turning on Show Advanced.
    - Radarr, Movie Folder Format: `{Movie CleanTitle} ({Release Year}) {tmdb-{TmdbId}}`
    - Sonarr, Series Folder Format: `{Series TitleYear} {tmdb-{TmdbId}}`
 3. In Layover, open Settings, Downloads. Enter each app's address (usually `http://localhost:7878` for Radarr and `http://localhost:8989` for Sonarr) and its API key, found under Settings, General, Security in that app. Press Save and test.
-4. Pick a quality profile and the root folder to save into. Layover warns if that folder isn't one of its libraries.
+4. Pick a quality profile and the root folder to save into. Layover suggests a 1080p profile and a root folder inside one of your libraries, and warns if the chosen folder isn't one of its libraries.
 
-Browse needs the internet and a TMDB key. While something downloads, the top of the Browse page shows its progress. When Radarr or Sonarr moves the file into your library, the folder watcher scans it in and Layover says so. API keys are stored only in `settings.json` on your PC, are never shown again after saving, and are never written to the log.
+A few things worth setting in Radarr and Sonarr themselves:
+
+- Size limits. A 1080p profile can still grab a 50 GB remux. Settings, Quality sets a maximum size per quality (WEBDL-1080p, WEBRip-1080p, Bluray-1080p and so on), which keeps downloads to a sensible size for a laptop.
+- Authentication. Newer versions refuse connections when authentication is set to "Disabled for Local Addresses" without allowed hosts. Either turn authentication on, or add `localhost,127.0.0.1` to the allowed hosts. Layover's API key works either way.
+
+### Using Browse
+
+Browse needs the internet and a TMDB key, and its button greys out while you are offline.
+
+- Movies: Download asks Radarr for the movie and starts a search. The button then shows Requested, Downloading with a percentage, and In library once the file has been scanned.
+- Shows: choose All seasons, First season, Latest season or Choose seasons before pressing Download. Specials are only included if you pick them.
+- More seasons: once Sonarr has a show, its page lists the seasons Sonarr isn't getting yet. Tick the ones you want and press Download ticked seasons.
+- Cancel request: stops any download in progress, deletes its partial file, and takes the title back out of Radarr or Sonarr. For a show you already have episodes of, the show stays in Sonarr and only the seasons that haven't finished are stopped. Files already in your library are never deleted.
+
+While something downloads, the top of the Browse page shows its progress and time left. When Radarr or Sonarr moves the file into your library, the folder watcher scans it in and Layover says so.
+
+API keys are stored only in `settings.json` on your PC, are never shown again after saving, and are never written to the log. They are only ever sent to the Radarr and Sonarr addresses you entered.
 
 ## Keyboard shortcuts
 
@@ -173,7 +191,7 @@ Debug builds read the TMDB key from `.env` in the repo root. A key saved in Sett
 dotnet test
 ```
 
-There are two test projects. `Layover.Core.Tests` covers pure logic: the filename parser, watch rules, track selection and window placement. `Layover.Infrastructure.Tests` runs the scanner, database and metadata services against an in memory SQLite database, temporary folders and a fake TMDB, so it never touches the network.
+There are two test projects. `Layover.Core.Tests` covers pure logic: the filename parser, watch rules, track selection, window placement and the Radarr and Sonarr rules (profile, folder and season choices). `Layover.Infrastructure.Tests` runs the scanner, database, metadata and download services against an in memory SQLite database, temporary folders, a fake TMDB and a fake Radarr and Sonarr, so it never touches the network.
 
 ### Building the installer
 

@@ -53,6 +53,7 @@ public partial class SettingsViewModel : ObservableObject, INavigationAware
     private readonly TrickplayStore _trickplayStore;
     private readonly GamepadService _gamepad;
     private readonly IRenameService _renames;
+    private readonly IRecommendationService _recommendations;
     private readonly ILogger<SettingsViewModel> _log;
 
     [ObservableProperty]
@@ -62,8 +63,9 @@ public partial class SettingsViewModel : ObservableObject, INavigationAware
                              IMetadataService metadata, IImageCache images, ShellViewModel shell,
                              IDialogService dialogs, LibraryWatcher watcher, TrickplayService trickplay,
                              TrickplayStore trickplayStore, GamepadService gamepad, IRenameService renames,
-                             IDownloadService downloads, ILogger<SettingsViewModel> log)
+                             IDownloadService downloads, IRecommendationService recommendations, ILogger<SettingsViewModel> log)
     {
+        _recommendations = recommendations;
         Radarr = new ArrSettingsViewModel(ArrApp.Radarr, settings, downloads, log, shell.RefreshDownloads);
         Sonarr = new ArrSettingsViewModel(ArrApp.Sonarr, settings, downloads, log, shell.RefreshDownloads);
         _renames = renames;
@@ -100,6 +102,7 @@ public partial class SettingsViewModel : ObservableObject, INavigationAware
         ScanOnStartup = s.ScanOnStartup;
         WatchLibraryFolders = s.WatchLibraryFolders;
         GamepadEnabled = s.GamepadEnabled;
+        RecommendationsEnabled = s.RecommendationsEnabled;
         _ready = true;
 
         UpdateKeyStatus();
@@ -284,6 +287,47 @@ public partial class SettingsViewModel : ObservableObject, INavigationAware
         if (!_ready) return;
         _settings.Current.GamepadEnabled = value;
         _ = SaveSettingsAsync();
+    }
+
+    // ------------------------------------------------------------------ recommendations
+
+    [ObservableProperty]
+    private bool _recommendationsEnabled;
+
+    partial void OnRecommendationsEnabledChanged(bool value)
+    {
+        if (!_ready) return;
+        _ = SetRecommendationsAsync(value);
+    }
+
+    private async Task SetRecommendationsAsync(bool enabled)
+    {
+        try { await _recommendations.SetEnabledAsync(enabled); }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Saving the recommendations setting failed");
+            _dialogs.ShowError("Couldn't save settings", "Your change applies until Layover closes. Details are in the log.");
+        }
+    }
+
+    [RelayCommand]
+    private async Task ClearHiddenRecommendations()
+    {
+        try
+        {
+            var count = await _recommendations.ClearHiddenAsync();
+            WeakReferenceMessenger.Default.Send(new NoticeMessage(count switch
+            {
+                0 => "No titles were hidden",
+                1 => "1 hidden title can be recommended again",
+                _ => $"{count} hidden titles can be recommended again",
+            }));
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Clearing hidden recommendations failed");
+            _dialogs.ShowError("Couldn't clear hidden titles", "Details are in the log.");
+        }
     }
 
     public string GamepadStatus => !GamepadEnabled ? "Off"

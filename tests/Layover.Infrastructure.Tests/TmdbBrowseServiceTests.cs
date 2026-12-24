@@ -85,6 +85,9 @@ public class TmdbBrowseServiceTests
             Calls.Add($"show {tmdbId}");
             return Task.FromResult<BrowseDetails?>(null);
         }
+
+        public Task<IReadOnlyList<BrowseItem>> GetSuggestionsAsync(BrowseKind kind, int tmdbId, bool similar, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<BrowseItem>>([]);
     }
 
     private sealed class FakeImages : IImageCache

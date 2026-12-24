@@ -40,6 +40,13 @@ public interface ITmdbBrowseApi
 
     /// <summary>A show with its seasons and TheTVDB id (which Sonarr needs). Null when TMDB has no such show.</summary>
     Task<Core.Services.BrowseDetails?> GetShowDetailsAsync(int tmdbId, CancellationToken ct);
+
+    /// <summary>
+    /// TMDB's first page of suggestions for a movie or show (up to 20), in TMDB's order. <paramref name="similar"/>
+    /// asks the "similar" list (same genres and keywords) rather than "recommendations" (what viewers also liked).
+    /// Adult titles are dropped.
+    /// </summary>
+    Task<IReadOnlyList<Core.Services.BrowseItem>> GetSuggestionsAsync(Core.Services.BrowseKind kind, int tmdbId, bool similar, CancellationToken ct);
 }
 
 /// <param name="Title">Movie title or show name.</param>

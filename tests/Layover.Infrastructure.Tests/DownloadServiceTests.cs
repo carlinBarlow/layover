@@ -599,6 +599,32 @@ public class DownloadServiceTests
     }
 
     [Fact]
+    public async Task Requested_ids_list_every_movie_and_show_by_tmdb_id()
+    {
+        _arr.On("GET", ":7878/api/v3/movie", """[{"id":1,"tmdbId":603},{"id":2,"tmdbId":27205},{"id":3}]""");
+        _arr.On("GET", ":8989/api/v3/series", """[{"id":5,"tvdbId":121361,"tmdbId":1399},{"id":6,"tvdbId":81189,"tmdbId":0}]""");
+
+        var ids = await _service.GetRequestedIdsAsync();
+
+        Assert.Equal([603, 27205], ids.Movies.Order());
+        Assert.Equal([1399], ids.Shows);   // an older Sonarr without TMDB ids just leaves the show out
+        Assert.All(_arr.Requests, r => Assert.Equal(r.Url.Contains(":7878") ? RadarrKey : SonarrKey, r.ApiKey));
+    }
+
+    [Fact]
+    public async Task Requested_ids_skip_an_app_that_is_not_set_up()
+    {
+        _settings.Current.RadarrApiKey = null;
+        _arr.On("GET", ":8989/api/v3/series", """[{"id":5,"tmdbId":1399}]""");
+
+        var ids = await _service.GetRequestedIdsAsync();
+
+        Assert.Empty(ids.Movies);
+        Assert.Equal([1399], ids.Shows);
+        Assert.DoesNotContain(_arr.Requests, r => r.Url.Contains(":7878"));
+    }
+
+    [Fact]
     public async Task Imports_since_keep_only_imports()
     {
         var since = new DateTime(2026, 12, 23, 10, 0, 0, DateTimeKind.Utc);

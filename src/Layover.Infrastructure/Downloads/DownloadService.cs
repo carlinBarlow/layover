@@ -312,6 +312,19 @@ public sealed class DownloadService(ISettingsService settings, ILibraryFolderSer
         return ids.Count;
     }
 
+    // ------------------------------------------------------------------ requested
+
+    public async Task<RequestedIds> GetRequestedIdsAsync(CancellationToken ct = default)
+    {
+        var movies = IsConfigured(ArrApp.Radarr) ? await TmdbIdsAsync(ArrApp.Radarr, "movie", ct) : [];
+        var shows = IsConfigured(ArrApp.Sonarr) ? await TmdbIdsAsync(ArrApp.Sonarr, "series", ct) : [];
+        return new RequestedIds(movies, shows);
+    }
+
+    private async Task<HashSet<int>> TmdbIdsAsync(ArrApp app, string path, CancellationToken ct) =>
+        (await Client(app).GetAsync(path, ct) as JsonArray ?? [])
+            .Select(x => Int(x, "tmdbId")).OfType<int>().Where(id => id > 0).ToHashSet();
+
     // ------------------------------------------------------------------ queue and history
 
     public async Task<IReadOnlyList<QueueItem>> GetQueueAsync(CancellationToken ct = default)

@@ -59,6 +59,12 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddHttpClient(DownloadService.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(10))
             .RemoveAllLoggers();
         services.AddSingleton<IDownloadService, DownloadService>();
+
+        // Recommended rows on Browse
+        services.AddSingleton<IRecommendationService>(sp => new RecommendationService(
+            sp.GetRequiredService<ILibraryReader>(), sp.GetRequiredService<IDownloadService>(), sp.GetRequiredService<ITmdbApi>(),
+            sp.GetRequiredService<ITmdbBrowseApi>(), sp.GetRequiredService<ISettingsService>(),
+            sp.GetRequiredService<IDbContextFactory<LayoverDbContext>>(), sp.GetRequiredService<ILogger<RecommendationService>>()));
         return services;
     }
 }

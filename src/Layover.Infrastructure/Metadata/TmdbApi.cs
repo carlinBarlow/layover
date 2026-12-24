@@ -158,6 +158,21 @@ public sealed class TmdbApi(ISettingsService settings, ILogger<TmdbApi> log) : I
             s.VoteAverage > 0 ? s.VoteAverage : null, Blank(rating), s.PosterPath, s.BackdropPath, tvdbId, seasons);
     }
 
+    public async Task<IReadOnlyList<BrowseItem>> GetSuggestionsAsync(BrowseKind kind, int tmdbId, bool similar, CancellationToken ct)
+    {
+        var c = Client();
+        var language = settings.Current.MetadataLanguage;
+        if (kind == BrowseKind.Movie)
+        {
+            var movies = similar ? await c.GetMovieSimilarAsync(tmdbId, language, 1, ct)
+                                 : await c.GetMovieRecommendationsAsync(tmdbId, language, 1, ct);
+            return movies?.Results?.Where(m => !m.Adult).Select(Movie).ToList() ?? [];
+        }
+        var shows = similar ? await c.GetTvShowSimilarAsync(tmdbId, language, 1, ct)
+                            : await c.GetTvShowRecommendationsAsync(tmdbId, language, 1, ct);
+        return shows?.Results?.Where(t => !t.Adult).Select(Show).ToList() ?? [];
+    }
+
     private static BrowseItem? ToItem(object result) => result switch
     {
         SearchMovie m => Movie(m),
@@ -166,10 +181,12 @@ public sealed class TmdbApi(ISettingsService settings, ILogger<TmdbApi> log) : I
     };
 
     private static BrowseItem Movie(SearchMovie m) =>
-        new(BrowseKind.Movie, m.Id, m.Title ?? "", m.ReleaseDate?.Year, Blank(m.Overview), m.PosterPath, m.VoteAverage > 0 ? m.VoteAverage : null);
+        new(BrowseKind.Movie, m.Id, m.Title ?? "", m.ReleaseDate?.Year, Blank(m.Overview), m.PosterPath, m.VoteAverage > 0 ? m.VoteAverage : null,
+            m.VoteCount);
 
     private static BrowseItem Show(SearchTv t) =>
-        new(BrowseKind.Show, t.Id, t.Name ?? "", t.FirstAirDate?.Year, Blank(t.Overview), t.PosterPath, t.VoteAverage > 0 ? t.VoteAverage : null);
+        new(BrowseKind.Show, t.Id, t.Name ?? "", t.FirstAirDate?.Year, Blank(t.Overview), t.PosterPath, t.VoteAverage > 0 ? t.VoteAverage : null,
+            t.VoteCount);
 
     private TMDbClient Client()
     {

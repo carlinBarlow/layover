@@ -138,6 +138,30 @@ namespace Layover.Infrastructure.Data.Migrations
                     b.ToTable("Episodes");
                 });
 
+            modelBuilder.Entity("Layover.Core.Models.HiddenRecommendation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("HiddenUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("TmdbId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Kind", "TmdbId")
+                        .IsUnique();
+
+                    b.ToTable("HiddenRecommendations");
+                });
+
             modelBuilder.Entity("Layover.Core.Models.LibraryFolder", b =>
                 {
                     b.Property<int>("Id")

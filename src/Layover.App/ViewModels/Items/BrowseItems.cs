@@ -5,9 +5,12 @@ using Layover.Core.Services;
 namespace Layover.App.ViewModels.Items;
 
 /// <summary>A Browse poster card. The poster arrives after the card is shown, and the badge follows the queue.</summary>
-public sealed partial class BrowseItemViewModel(BrowseItem info) : ObservableObject
+/// <param name="reason">Recommendations only: "Because you watched Inception", shown on hover.</param>
+public sealed partial class BrowseItemViewModel(BrowseItem info, string? reason = null) : ObservableObject
 {
     public BrowseItem Info { get; } = info;
+
+    public string? Reason { get; } = string.IsNullOrEmpty(reason) ? null : reason;
 
     public string Title => Info.Title;
     public string Subtitle => string.Join(" · ", new[] { Info.Year?.ToString(), Info.Kind == BrowseKind.Movie ? "Movie" : "Show" }

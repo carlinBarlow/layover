@@ -3,16 +3,26 @@ using System.Windows;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
+using Layover.App.Messages;
 using Layover.App.Navigation;
 using Layover.App.ViewModels.Items;
+using Layover.Core;
 using Layover.Core.Downloads;
 using Layover.Core.Services;
 using Microsoft.Extensions.Logging;
 
 namespace Layover.App.ViewModels;
 
-/// <summary>A titled row of Browse cards. Carries the page's open command, since its cards can't reach the page.</summary>
-public sealed record BrowseRowViewModel(string Title, IReadOnlyList<BrowseItemViewModel> Items, IRelayCommand<BrowseItemViewModel> OpenCommand);
+/// <summary>
+/// A titled row of Browse cards. Carries the page's commands, since its cards can't reach the page.
+/// Recommendation rows also carry Not interested (<see cref="HideCommand"/>), which takes cards out of them.
+/// </summary>
+public sealed record BrowseRowViewModel(string Title, ObservableCollection<BrowseItemViewModel> Items,
+                                        IRelayCommand<BrowseItemViewModel> OpenCommand, IRelayCommand<BrowseItemViewModel>? HideCommand = null)
+{
+    public bool IsRecommendation => HideCommand is not null;
+}
 
 /// <summary>
 /// The Browse page: TMDB lists and search, and what Radarr and Sonarr are downloading. Only movie rows show when
@@ -24,6 +34,7 @@ public partial class BrowseViewModel : ObservableObject, INavigationAware
 
     private readonly IBrowseService _browse;
     private readonly IDownloadService _downloads;
+    private readonly IRecommendationService _recommendations;
     private readonly ILibraryReader _reader;
     private readonly INavigationService _navigation;
     private readonly ILogger<BrowseViewModel> _log;
@@ -35,11 +46,16 @@ public partial class BrowseViewModel : ObservableObject, INavigationAware
     private CancellationTokenSource? _searchCts;
     private bool _loaded;
 
-    public BrowseViewModel(IBrowseService browse, IDownloadService downloads, ILibraryReader reader,
-                           INavigationService navigation, ILogger<BrowseViewModel> log)
+    // What the recommendation rows were made from, to remake them when Settings changes something
+    private int _recommendationsVersion = -1;
+    private bool _loadingRecommendations;
+
+    public BrowseViewModel(IBrowseService browse, IDownloadService downloads, IRecommendationService recommendations,
+                           ILibraryReader reader, INavigationService navigation, ILogger<BrowseViewModel> log)
     {
         _browse = browse;
         _downloads = downloads;
+        _recommendations = recommendations;
         _reader = reader;
         _navigation = navigation;
         _log = log;
@@ -108,6 +124,7 @@ public partial class BrowseViewModel : ObservableObject, INavigationAware
             _queueTimer.Start();
             _ = RefreshBadgesAsync();   // something may have been requested or added on a detail page
             _ = RefreshQueueAsync();
+            if (_loaded && _recommendations.Version != _recommendationsVersion) _ = ReloadRecommendationsAsync();
         }
         else _queueTimer.Stop();
     }
@@ -131,6 +148,10 @@ public partial class BrowseViewModel : ObservableObject, INavigationAware
 
         IsLoading = true;
         ErrorMessage = null;
+
+        // Recommendations take a call per seed the first time, so they run alongside the lists and slot in above them
+        _recommendationsVersion = _recommendations.Version;
+        var recommendations = FetchRecommendationsAsync();
         try
         {
             _library = await _reader.GetTmdbIdsAsync();
@@ -145,7 +166,7 @@ public partial class BrowseViewModel : ObservableObject, INavigationAware
             for (var i = 0; i < lists.Count; i++)
             {
                 var items = ToCards(results[i]);
-                if (items.Count > 0) Rows.Add(new BrowseRowViewModel(lists[i].Title, items, OpenCommand));
+                if (items.Count > 0) Rows.Add(new BrowseRowViewModel(lists[i].Title, new(items), OpenCommand));
             }
             _loaded = true;
             UpdateBadges();
@@ -157,6 +178,82 @@ public partial class BrowseViewModel : ObservableObject, INavigationAware
             ErrorMessage = "Couldn't reach TMDB. Check your internet connection and try again.";
         }
         finally { IsLoading = false; }
+
+        var set = await recommendations;
+        if (_loaded) ShowRecommendations(set);
+    }
+
+    // ------------------------------------------------------------------ recommendations
+
+    /// <summary>Never throws: recommendations are extra, so a failure just means no rows.</summary>
+    private async Task<RecommendationSet> FetchRecommendationsAsync()
+    {
+        try { return await _recommendations.GetAsync(Movies, Shows); }
+        catch (Exception ex)
+        {
+            _log.LogInformation("Recommendations failed: {Reason}", ex.Message);
+            return RecommendationSet.Empty;
+        }
+    }
+
+    /// <summary>Settings turned them on or off, or brought hidden titles back.</summary>
+    private async Task ReloadRecommendationsAsync()
+    {
+        if (_loadingRecommendations) return;
+        _loadingRecommendations = true;
+        try
+        {
+            _recommendationsVersion = _recommendations.Version;
+            var set = await FetchRecommendationsAsync();
+            ShowRecommendations(set);
+        }
+        finally { _loadingRecommendations = false; }
+    }
+
+    /// <summary>Replaces the recommendation rows at the top of the page.</summary>
+    private void ShowRecommendations(RecommendationSet set)
+    {
+        foreach (var old in Rows.Where(r => r.IsRecommendation).ToList()) Rows.Remove(old);
+
+        var rows = new List<BrowseRowViewModel>();
+        void Add(string title, IReadOnlyList<Recommendation> items)
+        {
+            var cards = items.Where(r => r.Item.Kind == BrowseKind.Movie ? Movies : Shows)
+                             .Select(r => new BrowseItemViewModel(r.Item, r.Reason)).ToList();
+            if (cards.Count > 0) rows.Add(new BrowseRowViewModel(title, new(cards), OpenCommand, NotInterestedCommand));
+        }
+        Add("Recommended movies", set.Movies);
+        Add("Recommended shows", set.Shows);
+        foreach (var row in set.Because) Add(row.Title, row.Items);
+
+        for (var i = 0; i < rows.Count; i++) Rows.Insert(i, rows[i]);
+        if (rows.Count > 0) _log.LogDebug("Showing {Count} recommendation row(s)", rows.Count);
+        UpdateBadges();
+        LoadPosters(rows.SelectMany(r => r.Items));
+    }
+
+    /// <summary>Right click, Not interested: gone from every recommendation row now, and for good.</summary>
+    [RelayCommand]
+    private async Task NotInterested(BrowseItemViewModel? card)
+    {
+        if (card is null) return;
+        var (kind, id) = (card.Info.Kind, card.Info.TmdbId);
+        foreach (var row in Rows.Where(r => r.IsRecommendation).ToList())
+        {
+            foreach (var match in row.Items.Where(c => c.Info.Kind == kind && c.Info.TmdbId == id).ToList()) row.Items.Remove(match);
+            if (row.Items.Count == 0) Rows.Remove(row);
+        }
+
+        try
+        {
+            await _recommendations.HideAsync(kind, id);
+            WeakReferenceMessenger.Default.Send(new NoticeMessage($"You won't see {card.Title} in recommendations again"));
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Hiding a recommendation failed");
+            WeakReferenceMessenger.Default.Send(new NoticeMessage("Couldn't save that. It may come back next time."));
+        }
     }
 
     // ------------------------------------------------------------------ search

@@ -256,6 +256,26 @@
                     <parts:ArrConnectionPanel DataContext="{Binding Radarr}"/>
                     <Rectangle Height="1" Fill="{StaticResource BorderBrush}" Margin="0,20"/>
                     <parts:ArrConnectionPanel DataContext="{Binding Sonarr}"/>
+                    <Rectangle Height="1" Fill="{StaticResource BorderBrush}" Margin="0,20"/>
+
+                    <!-- Recommended rows on Browse; the line under the name says what is sent to TMDB -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Recommend titles based on what I watch" Style="{StaticResource BodyText}"/>
+                            <TextBlock Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                       Text="Adds Recommended rows to Browse. To find them, the TMDB ids of movies and shows you've watched or recently added are sent to TMDB. Nothing else leaves this PC. Right click a recommendation and choose Not interested to hide it."/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Clear hidden titles" Style="{StaticResource GhostButton}" Margin="24,0,0,0"
+                                VerticalAlignment="Center" Command="{Binding ClearHiddenRecommendationsCommand}"
+                                AutomationProperties.Name="Clear hidden recommendations"/>
+                        <CheckBox Grid.Column="2" Style="{StaticResource ToggleSwitch}" Margin="24,0,0,0" VerticalAlignment="Center"
+                                  IsChecked="{Binding RecommendationsEnabled}" AutomationProperties.Name="Recommend titles based on what I watch"/>
+                    </Grid>
                 </StackPanel>
             </Border>
 
