@@ -1,7 +1,8 @@
 <UserControl x:Class="Layover.App.Views.BrowseDetailView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:controls="clr-namespace:Layover.App.Controls">
+             xmlns:controls="clr-namespace:Layover.App.Controls"
+             xmlns:parts="clr-namespace:Layover.App.Views.Parts">
     <Grid>
         <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
             <Grid>
@@ -95,29 +96,9 @@
                                    Visibility="{Binding StateDetail, Converter={StaticResource NotEmptyToVisibility}}"/>
 
                         <!-- A show Sonarr already has: tick the seasons it isn't getting yet -->
-                        <StackPanel Margin="0,20,0,0" Visibility="{Binding CanRequestMore, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock Text="Download more seasons" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10"
-                                       Foreground="{StaticResource TextPrimaryBrush}"/>
-                            <ItemsControl ItemsSource="{Binding MoreSeasons}" Focusable="False">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <WrapPanel MaxWidth="760" HorizontalAlignment="Left"/>
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <CheckBox Content="{Binding Label}" IsChecked="{Binding IsChecked}" Margin="0,0,24,10"/>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <Button Style="{StaticResource GhostButton}" Command="{Binding RequestMoreSeasonsCommand}" Padding="20,10"
-                                    HorizontalAlignment="Left" Margin="0,4,0,0" AutomationProperties.Name="Download ticked seasons">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="&#xE896;" Style="{StaticResource IconText}" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                    <TextBlock Text="Download ticked seasons"/>
-                                </StackPanel>
-                            </Button>
-                        </StackPanel>
+                        <Border Margin="0,20,0,0" Visibility="{Binding CanRequestMore, Converter={StaticResource BoolToVisibility}}">
+                            <parts:SeasonRequestPanel DataContext="{Binding MoreSeasons}"/>
+                        </Border>
 
                         <TextBlock Text="{Binding Tagline}" FontStyle="Italic" FontSize="17" Margin="0,28,0,0" TextWrapping="Wrap"
                                    Foreground="{StaticResource TextSecondaryBrush}"

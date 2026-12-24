@@ -51,13 +51,18 @@ public sealed class QueueItemViewModel(QueueItem item)
     }.Where(p => p is not null));
 }
 
-/// <summary>A season tick box on a Browse show page, for "Choose seasons".</summary>
-public sealed partial class SeasonOptionViewModel(BrowseSeason season) : ObservableObject
+/// <summary>A season tick box: "Choose seasons" on Browse, and the more seasons panels.</summary>
+public sealed partial class SeasonOptionViewModel(int number, string label) : ObservableObject
 {
-    public int Number => season.Number;
-    public string Label => season.EpisodeCount > 0
-        ? $"{season.Name} ({season.EpisodeCount} episode{(season.EpisodeCount == 1 ? "" : "s")})"
-        : season.Name;
+    public SeasonOptionViewModel(BrowseSeason season)
+        : this(season.Number, season.EpisodeCount > 0
+            ? $"{season.Name} ({season.EpisodeCount} episode{(season.EpisodeCount == 1 ? "" : "s")})"
+            : season.Name)
+    {
+    }
+
+    public int Number { get; } = number;
+    public string Label { get; } = label;
 
     [ObservableProperty]
     private bool _isChecked;

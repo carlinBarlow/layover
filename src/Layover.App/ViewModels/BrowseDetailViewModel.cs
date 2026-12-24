@@ -53,6 +53,7 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
             new(SeasonChoice.Picked, "Choose seasons…"),
         ];
         _selectedSeasonChoice = SeasonChoices[0];
+        MoreSeasons = new SeasonRequestViewModel("Download more seasons", RequestMoreSeasonsAsync);
     }
 
     // ------------------------------------------------------------------ what's shown
@@ -84,28 +85,28 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
     public bool ShowSeasonPicker => CanRequest && IsShow && SelectedSeasonChoice.Choice == SeasonChoice.Picked;
 
     /// <summary>For a show Sonarr already has: the seasons it isn't downloading yet, to tick and add.</summary>
-    public IReadOnlyList<SeasonOptionViewModel> MoreSeasons { get; private set; } = [];
+    public SeasonRequestViewModel MoreSeasons { get; }
 
-    public bool CanRequestMore => IsAppReady && IsShow && !IsBusy && MoreSeasons.Count > 0;
+    public bool CanRequestMore => IsAppReady && IsShow && MoreSeasons.HasOptions;
 
     // ------------------------------------------------------------------ state
 
     /// <summary>The matching library movie or show, once Layover has it.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsInLibrary), nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(ShowRequestButton), nameof(CanCancel))]
-    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand), nameof(RequestMoreSeasonsCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand))]
     private int? _libraryId;
 
     public bool IsInLibrary => LibraryId is not null;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(StateText), nameof(IsDownloading), nameof(ShowRequestButton), nameof(CanCancel), nameof(CanRequestMore))]
-    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand), nameof(RequestMoreSeasonsCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand))]
     private DownloadStatus _status = DownloadStatus.None;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(CanCancel), nameof(StateText), nameof(CanRequestMore))]
-    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand), nameof(RequestMoreSeasonsCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand))]
     private bool _isBusy;
 
     /// <summary>A request (not a cancel) is on its way, for the "Requesting…" wording.</summary>
@@ -114,7 +115,7 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
     /// <summary>Radarr or Sonarr (whichever this title needs) is set up and answered.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanRequest), nameof(ShowSeasonPicker), nameof(ShowSeasonChoice), nameof(ShowRequestButton), nameof(CanCancel), nameof(CanRequestMore))]
-    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand), nameof(RequestMoreSeasonsCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RequestCommand), nameof(CancelRequestCommand))]
     private bool _isAppReady;
 
     /// <summary>Under the button: errors, "Waiting for a release", "4 of 10 episodes".</summary>
@@ -204,9 +205,11 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
 
     partial void OnStatusChanged(DownloadStatus value) => UpdateMoreSeasons();
 
+    partial void OnIsBusyChanged(bool value) => MoreSeasons.IsEnabled = !value;
+
     /// <summary>
-    /// The TMDB seasons Sonarr isn't monitoring, numbered seasons first and specials last. Rebuilt only when that
-    /// list changes, so the 5 second poll doesn't clear the user's ticks.
+    /// The TMDB seasons Sonarr isn't monitoring, numbered seasons first and specials last. The panel only rebuilds
+    /// when that list changes, so the 5 second poll doesn't clear the user's ticks.
     /// </summary>
     private void UpdateMoreSeasons()
     {
@@ -214,12 +217,8 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
         var more = monitored is null || _details?.Seasons is not { } all
             ? []
             : all.Where(s => !monitored.Contains(s.Number)).OrderBy(s => s.Number == 0).ThenBy(s => s.Number).ToList();
-        if (more.Select(s => s.Number).SequenceEqual(MoreSeasons.Select(s => s.Number))) return;
-
-        MoreSeasons = more.Select(s => new SeasonOptionViewModel(s)).ToList();
-        OnPropertyChanged(nameof(MoreSeasons));
+        MoreSeasons.Update(more.Select(s => new SeasonOptionViewModel(s)).Select(o => (o.Number, o.Label)));
         OnPropertyChanged(nameof(CanRequestMore));
-        RequestMoreSeasonsCommand.NotifyCanExecuteChanged();
     }
 
     private async Task LoadPosterAsync(string? path)
@@ -343,30 +342,23 @@ public partial class BrowseDetailViewModel : ObservableObject, INavigationAware
         }
     }
 
-    [RelayCommand(CanExecute = nameof(CanRequestMore))]
-    private async Task RequestMoreSeasons()
+    /// <summary>The panel's Download button, with the ticked seasons.</summary>
+    private async Task RequestMoreSeasonsAsync(IReadOnlyList<int> picked)
     {
-        if (_details is not { TvdbId: { } tvdbId }) return;
-        var picked = MoreSeasons.Where(s => s.IsChecked).Select(s => s.Number).ToList();
-        if (picked.Count == 0)
-        {
-            StateDetail = "Tick the seasons you want first.";
-            return;
-        }
-
+        if (_details is not { TvdbId: { } tvdbId } || IsBusy) return;
         IsBusy = true;
         StateDetail = null;
         try
         {
             var outcome = await _downloads.AddSeasonsAsync(tvdbId, picked);
             if (outcome.Ok) WeakReferenceMessenger.Default.Send(new NoticeMessage(outcome.Message));
-            else StateDetail = outcome.Message;
+            else MoreSeasons.Message = outcome.Message;
             await RefreshStateAsync();
             _poll.Start();
         }
         catch (ArrException ex)
         {
-            StateDetail = ex.Message;
+            MoreSeasons.Message = ex.Message;
         }
         finally { IsBusy = false; }
     }

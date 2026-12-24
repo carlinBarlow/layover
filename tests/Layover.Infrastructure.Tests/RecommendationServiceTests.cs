@@ -354,6 +354,7 @@ public sealed class RecommendationServiceTests : IAsyncLifetime
         public Task<AddOutcome> AddMovieAsync(int tmdbId, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<AddOutcome> AddSeriesAsync(int tvdbId, SeasonChoice seasons, IReadOnlyList<int>? picked = null, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<AddOutcome> AddSeasonsAsync(int tvdbId, IReadOnlyList<int> seasons, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<AddOutcome> RequestLibrarySeasonsAsync(int tvdbId, string showFolder, IReadOnlyList<int> seasons, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<CancelOutcome> CancelMovieAsync(int tmdbId, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<CancelOutcome> CancelSeriesAsync(int tvdbId, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<QueueItem>> GetQueueAsync(CancellationToken ct = default) => throw new NotSupportedException();

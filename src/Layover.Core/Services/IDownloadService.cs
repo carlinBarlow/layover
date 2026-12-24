@@ -40,6 +40,14 @@ public interface IDownloadService
     Task<AddOutcome> AddSeasonsAsync(int tvdbId, IReadOnlyList<int> seasons, CancellationToken ct = default);
 
     /// <summary>
+    /// For a show already in the library: asks Sonarr for more seasons of it. If Sonarr has the show, this is
+    /// <see cref="AddSeasonsAsync"/>. If not (the files were added by hand), the show is added with its existing
+    /// library folder as its path, so Sonarr adopts the episodes already there, monitoring only the chosen seasons.
+    /// Fails with a message when the folder's parent isn't one of Sonarr's root folders.
+    /// </summary>
+    Task<AddOutcome> RequestLibrarySeasonsAsync(int tvdbId, string showFolder, IReadOnlyList<int> seasons, CancellationToken ct = default);
+
+    /// <summary>
     /// Takes a movie back out of Radarr: stops and removes its downloads (from the download client too), then
     /// removes the movie. Files already imported are never deleted.
     /// </summary>

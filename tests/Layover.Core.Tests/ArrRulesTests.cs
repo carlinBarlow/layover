@@ -122,4 +122,34 @@ public class ArrRulesTests
 
     [Fact]
     public void Episode_code() => Assert.Equal("S01E09", ArrRules.EpisodeCode(1, 9));
+
+    [Theory]
+    [InlineData(@"F:\TV\Breaking Bad", @"F:\TV")]
+    [InlineData(@"F:\TV\Breaking Bad\", @"F:\TV")]
+    [InlineData(@"f:\tv\Breaking Bad", @"F:\TV")]
+    [InlineData(@"D:\Shows\Breaking Bad", @"D:/Shows/")]
+    public void Root_folder_holding_a_show_folder(string showFolder, string expected)
+    {
+        var roots = new[] { new ArrRootFolder(@"E:\Other", null), new ArrRootFolder(@"F:\TV", null), new ArrRootFolder("D:/Shows/", null) };
+        Assert.Equal(expected, ArrRules.RootFolderHolding(showFolder, roots)?.Path);
+    }
+
+    [Theory]
+    [InlineData(@"F:\TV\Drama\Breaking Bad")]   // a root folder two levels up isn't enough
+    [InlineData(@"G:\TV\Breaking Bad")]
+    public void No_root_folder_holds_a_show_folder_elsewhere(string showFolder)
+    {
+        Assert.Null(ArrRules.RootFolderHolding(showFolder, [new ArrRootFolder(@"F:\TV", null)]));
+        Assert.Equal(Path.GetDirectoryName(showFolder), ArrRules.ParentFolder(showFolder));
+    }
+
+    [Fact]
+    public void Status_compares_seasons_downloading_by_value()
+    {
+        var a = new DownloadStatus(RequestState.Downloading, 0.5, null, [1, 2], new Dictionary<int, double> { [2] = 0.5 });
+        var b = new DownloadStatus(RequestState.Downloading, 0.5, null, [1, 2], new Dictionary<int, double> { [2] = 0.5 });
+        Assert.Equal(a, b);
+        Assert.NotEqual(a, a with { SeasonsDownloading = new Dictionary<int, double> { [2] = 0.6 } });
+        Assert.NotEqual(a, a with { SeasonsDownloading = null });
+    }
 }

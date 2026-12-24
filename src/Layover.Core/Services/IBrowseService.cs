@@ -11,15 +11,20 @@ public enum BrowseList { Trending, PopularMovies, PopularShows, TopRatedMovies, 
 public record BrowseItem(BrowseKind Kind, int TmdbId, string Title, int? Year, string? Overview, string? PosterPath, double? Rating,
                          int VoteCount = 0);
 
+/// <param name="EpisodeCount">TMDB's count, which includes announced episodes that haven't aired yet.</param>
 public record BrowseSeason(int Number, string Name, int EpisodeCount, int? Year);
+
+/// <summary>An episode by number: "season 5, episode 3".</summary>
+public record EpisodeRef(int Season, int Episode);
 
 /// <summary>A movie or show page on Browse. Image paths are TMDB paths, as on <see cref="BrowseItem"/>.</summary>
 /// <param name="TvdbId">Shows only: Sonarr's id for the show. Null when TMDB doesn't know it.</param>
 /// <param name="Seasons">Shows only.</param>
+/// <param name="LastAired">Shows only: the latest episode that has aired, so a season still airing isn't counted as complete. Null when unknown.</param>
 public record BrowseDetails(
     BrowseKind Kind, int TmdbId, string Title, int? Year, string? Overview, string? Tagline, int? RuntimeMinutes,
     IReadOnlyList<string> Genres, double? Rating, string? Certification, string? PosterPath, string? BackdropPath,
-    int? TvdbId = null, IReadOnlyList<BrowseSeason>? Seasons = null);
+    int? TvdbId = null, IReadOnlyList<BrowseSeason>? Seasons = null, EpisodeRef? LastAired = null);
 
 /// <summary>Finds movies and shows on TMDB for the Browse page. Needs a TMDB key and the internet.</summary>
 public interface IBrowseService

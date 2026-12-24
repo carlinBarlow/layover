@@ -1,0 +1,31 @@
+<UserControl x:Class="Layover.App.Views.Parts.SeasonRequestPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- DataContext: a SeasonRequestViewModel. Season tick boxes and one button, used on Browse and the library show page. -->
+    <StackPanel>
+        <TextBlock Text="{Binding Heading}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10"
+                   Foreground="{StaticResource TextPrimaryBrush}"/>
+        <ItemsControl ItemsSource="{Binding Options}" Focusable="False">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <WrapPanel MaxWidth="760" HorizontalAlignment="Left"/>
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <CheckBox Content="{Binding Label}" IsChecked="{Binding IsChecked}" Margin="0,0,24,10"/>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Style="{StaticResource GhostButton}" Command="{Binding RequestCommand}" Padding="20,10"
+                HorizontalAlignment="Left" Margin="0,4,0,0" AutomationProperties.Name="Download ticked seasons">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="&#xE896;" Style="{StaticResource IconText}" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <TextBlock Text="Download ticked seasons"/>
+            </StackPanel>
+        </Button>
+        <TextBlock Text="{Binding Message}" Style="{StaticResource MetaText}" Margin="0,8,0,0" TextWrapping="Wrap"
+                   MaxWidth="760" HorizontalAlignment="Left" AutomationProperties.LiveSetting="Polite"
+                   Visibility="{Binding Message, Converter={StaticResource NotEmptyToVisibility}}"/>
+    </StackPanel>
+</UserControl>

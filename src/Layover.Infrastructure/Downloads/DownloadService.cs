@@ -92,14 +92,25 @@ public sealed class DownloadService(ISettingsService settings, ILibraryFolderSer
         var progressText = wanted > 0 ? $"{files} of {wanted} episodes" : null;
         var monitored = MonitoredSeasons(series);
 
-        var queue = await client.GetAsync($"queue/details?seriesId={Int(series, "id")}", ct) as JsonArray ?? [];
+        var queue = await client.GetAsync($"queue/details?seriesId={Int(series, "id")}&includeEpisode=true", ct) as JsonArray ?? [];
         if (queue.Count > 0)
             return new(RequestState.Downloading, queue.Average(Progress),
-                       queue.Count == 1 ? "1 episode in the queue" : $"{queue.Count} episodes in the queue", monitored);
+                       queue.Count == 1 ? "1 episode in the queue" : $"{queue.Count} episodes in the queue", monitored,
+                       SeasonProgress(queue));
 
         if (wanted > 0 && files >= wanted) return new(RequestState.Downloaded, 1, progressText, monitored);
         return new(RequestState.Requested, 0, progressText ?? "Waiting for a release", monitored);
     }
+
+    /// <summary>
+    /// Average progress per season. A record carries its season number at the top level on newer Sonarr, and
+    /// inside its episode on versions that leave that out.
+    /// </summary>
+    private static Dictionary<int, double> SeasonProgress(JsonArray queue) =>
+        queue.Select(r => (Season: Int(r, "seasonNumber") ?? Int(r?["episode"], "seasonNumber"), Progress: Progress(r)))
+             .Where(x => x.Season is not null)
+             .GroupBy(x => x.Season!.Value)
+             .ToDictionary(g => g.Key, g => g.Average(x => x.Progress));
 
     private static List<int> MonitoredSeasons(JsonNode series) =>
         (series["seasons"] as JsonArray ?? [])
@@ -151,8 +162,18 @@ public sealed class DownloadService(ISettingsService settings, ILibraryFolderSer
             season["monitored"] = Int(season, "seasonNumber") is { } n && monitor.Contains(n);
 
         var (profile, root) = await ChoicesAsync(ArrApp.Sonarr, ct);
-        series["qualityProfileId"] = profile;
         series["rootFolderPath"] = root;
+        await PrepareNewSeriesAsync(client, series, profile, ct);
+
+        var outcome = await PostAddAsync(client, "series", series, title, ct);
+        log.LogInformation("Asked Sonarr for TVDB show {TvdbId} ({Seasons}): {Result}", tvdbId, seasons, outcome.Result);
+        return outcome;
+    }
+
+    /// <summary>What every new series gets: profile, season folders, a language profile on v3, and a search.</summary>
+    private static async Task PrepareNewSeriesAsync(ArrClient client, JsonObject series, int profile, CancellationToken ct)
+    {
+        series["qualityProfileId"] = profile;
         series["monitored"] = true;
         series["seasonFolder"] = true;
 
@@ -161,7 +182,7 @@ public sealed class DownloadService(ISettingsService settings, ILibraryFolderSer
             && Int(language, "id") is { } languageId)
             series["languageProfileId"] = languageId;
 
-        // No "monitor" option: Sonarr then follows the season flags set above, and searches only those seasons
+        // No "monitor" option: Sonarr then follows the season flags, and searches only those seasons
         series["addOptions"] = new JsonObject
         {
             ["searchForMissingEpisodes"] = true,
@@ -169,11 +190,60 @@ public sealed class DownloadService(ISettingsService settings, ILibraryFolderSer
             ["ignoreEpisodesWithFiles"] = false,
             ["ignoreEpisodesWithoutFiles"] = false,
         };
+    }
+
+    public async Task<AddOutcome> RequestLibrarySeasonsAsync(int tvdbId, string showFolder, IReadOnlyList<int> seasons,
+                                                             CancellationToken ct = default)
+    {
+        if (!IsConfigured(ArrApp.Sonarr)) return new(AddResult.NotConfigured, "Set up Sonarr in Settings first.");
+        if (seasons.Count == 0) return new(AddResult.Failed, "Choose at least one season.");
+        var client = Client(ArrApp.Sonarr);
+
+        // Sonarr already looks after this show: just switch the seasons on
+        if ((await client.GetAsync($"series?tvdbId={tvdbId}", ct) as JsonArray)?.FirstOrDefault() is not null)
+            return await AddSeasonsAsync(tvdbId, seasons, ct);
+
+        if ((await client.GetAsync($"series/lookup?term=tvdb:{tvdbId}", ct) as JsonArray)?.FirstOrDefault() is not JsonObject series)
+            return new(AddResult.NotFound, "Sonarr couldn't find this show.");
+        var title = Text(series, "title") ?? "This show";
+
+        // Point Sonarr at the folder the show is already in, so it adopts those episodes instead of making a
+        // second folder. That only works when the folder sits directly in one of Sonarr's root folders.
+        var options = await GetOptionsAsync(ArrApp.Sonarr, ct);
+        if (ArrRules.RootFolderHolding(showFolder, options.RootFolders) is not { } root)
+            return new(AddResult.Failed,
+                $"Add {ArrRules.ParentFolder(showFolder) ?? "the folder this show is in"} as a root folder in Sonarr first (Settings, Media Management), " +
+                "so it can use the episodes you already have.");
+
+        var wanted = seasons.ToHashSet();
+        var found = new List<int>();
+        foreach (var season in (series["seasons"] as JsonArray ?? []).OfType<JsonObject>())
+        {
+            var number = Int(season, "seasonNumber");
+            var on = number is { } n && wanted.Contains(n);
+            season["monitored"] = on;
+            if (on) found.Add(number!.Value);
+        }
+        if (found.Count == 0) return new(AddResult.NotFound, $"Sonarr doesn't list those seasons of {title} yet.");
+
+        var profile = ArrRules.PickProfile(options.Profiles, settings.Current.SonarrQualityProfileId)
+                      ?? throw new ArrException("Sonarr has no quality profiles.");
+        series["path"] = showFolder.TrimEnd('\\', '/');
+        series["rootFolderPath"] = root.Path;
+        await PrepareNewSeriesAsync(client, series, profile.Id, ct);
 
         var outcome = await PostAddAsync(client, "series", series, title, ct);
-        log.LogInformation("Asked Sonarr for TVDB show {TvdbId} ({Seasons}): {Result}", tvdbId, seasons, outcome.Result);
-        return outcome;
+        log.LogInformation("Added library show TVDB {TvdbId} to Sonarr at its own folder, seasons {Seasons}: {Result}",
+                           tvdbId, string.Join(", ", found.Order()), outcome.Result);
+        return outcome.Result == AddResult.Added ? new(AddResult.Added, $"Requested {SeasonsText(found)} of {title}.") : outcome;
     }
+
+    private static string SeasonsText(IReadOnlyList<int> seasons) => seasons switch
+    {
+        [0] => "the specials",
+        [var only] => $"season {only}",
+        _ => $"{seasons.Count} more seasons",
+    };
 
     public async Task<AddOutcome> AddSeasonsAsync(int tvdbId, IReadOnlyList<int> seasons, CancellationToken ct = default)
     {
@@ -204,13 +274,7 @@ public sealed class DownloadService(ISettingsService settings, ILibraryFolderSer
             await client.PostAsync("command", new JsonObject { ["name"] = "SeasonSearch", ["seriesId"] = id, ["seasonNumber"] = n }, ct);
 
         log.LogInformation("Asked Sonarr for more of TVDB show {TvdbId}: seasons {Seasons}", tvdbId, string.Join(", ", found.Order()));
-        var what = found switch
-        {
-            [0] => "the specials",
-            [var only] => $"season {only}",
-            _ => $"{found.Count} more seasons",
-        };
-        return new(AddResult.Added, $"Requested {what} of {title}.");
+        return new(AddResult.Added, $"Requested {SeasonsText(found)} of {title}.");
     }
 
     private static async Task<AddOutcome> PostAddAsync(ArrClient client, string path, JsonObject body, string title, CancellationToken ct)

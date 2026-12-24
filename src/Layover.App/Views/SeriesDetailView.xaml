@@ -1,7 +1,8 @@
 <UserControl x:Class="Layover.App.Views.SeriesDetailView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:controls="clr-namespace:Layover.App.Controls">
+             xmlns:controls="clr-namespace:Layover.App.Controls"
+             xmlns:parts="clr-namespace:Layover.App.Views.Parts">
     <Grid>
         <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
             <Grid>
@@ -77,13 +78,50 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- Seasons -->
-                    <ListBox Style="{StaticResource ChipList}" Margin="0,40,0,8" DisplayMemberPath="Name"
-                             ItemsSource="{Binding Seasons}" SelectedItem="{Binding SelectedSeason}"
-                             AutomationProperties.Name="Season"
-                             Visibility="{Binding HasSeveralSeasons, Converter={StaticResource BoolToVisibility}}"/>
-                    <TextBlock Text="{Binding SelectedSeason.Name}" Style="{StaticResource SectionTitle}" Margin="0,40,0,8"
-                               Visibility="{Binding HasSeveralSeasons, Converter={StaticResource InverseBoolToVisibility}}"/>
+                    <!-- Seasons, then seasons on their way from Sonarr and "Get more seasons" (online with Sonarr only) -->
+                    <WrapPanel Margin="0,40,0,8">
+                        <ListBox Style="{StaticResource ChipList}" DisplayMemberPath="Name"
+                                 ItemsSource="{Binding Seasons}" SelectedItem="{Binding SelectedSeason}"
+                                 AutomationProperties.Name="Season"
+                                 Visibility="{Binding HasSeveralSeasons, Converter={StaticResource BoolToVisibility}}"/>
+                        <TextBlock Text="{Binding SelectedSeason.Name}" Style="{StaticResource SectionTitle}" Margin="0,0,16,8"
+                                   VerticalAlignment="Center"
+                                   Visibility="{Binding HasSeveralSeasons, Converter={StaticResource InverseBoolToVisibility}}"/>
+                        <ItemsControl ItemsSource="{Binding RequestedSeasons}" Focusable="False"
+                                      AutomationProperties.Name="Seasons on their way">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource ChipNote}" AutomationProperties.Name="{Binding Text}">
+                                        <TextBlock Text="{Binding Text}" FontSize="13" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Style="{StaticResource ChipButton}" Command="{Binding ToggleMoreSeasonsCommand}"
+                                AutomationProperties.Name="Get more seasons" ToolTip="Download seasons you don't have yet with Sonarr"
+                                Visibility="{Binding CanGetMoreSeasons, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE896;" Style="{StaticResource IconText}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock Text="Get more seasons"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource ChipButton}" Command="{Binding StopDownloadingCommand}"
+                                AutomationProperties.Name="Stop downloading"
+                                Visibility="{Binding HasRequestedSeasons, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE711;" Style="{StaticResource IconText}" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock Text="Stop downloading"/>
+                            </StackPanel>
+                        </Button>
+                    </WrapPanel>
+                    <Border Margin="0,8,0,16" Visibility="{Binding ShowMoreSeasonsPanel, Converter={StaticResource BoolToVisibility}}">
+                        <parts:SeasonRequestPanel DataContext="{Binding MoreSeasons}"/>
+                    </Border>
 
                     <!-- Episodes -->
                     <ItemsControl x:Name="EpisodeList" ItemsSource="{Binding Episodes}" Focusable="False">

@@ -151,11 +151,14 @@ public sealed class TmdbApi(ISettingsService settings, ILogger<TmdbApi> log) : I
             .Select(x => new BrowseSeason(x.SeasonNumber, Blank(x.Name) ?? $"Season {x.SeasonNumber}", x.EpisodeCount, x.AirDate?.Year))
             .OrderBy(x => x.Number == 0 ? int.MaxValue : x.Number)   // specials last
             .ToList() ?? [];
+        var lastAired = s.LastEpisodeToAir is { SeasonNumber: > 0, EpisodeNumber: > 0 } last
+            ? new EpisodeRef(last.SeasonNumber, last.EpisodeNumber)
+            : null;
 
         return new BrowseDetails(
             BrowseKind.Show, s.Id, s.Name ?? "", s.FirstAirDate?.Year, Blank(s.Overview), Blank(s.Tagline), null,
             s.Genres?.Select(g => g.Name).OfType<string>().ToList() ?? [],
-            s.VoteAverage > 0 ? s.VoteAverage : null, Blank(rating), s.PosterPath, s.BackdropPath, tvdbId, seasons);
+            s.VoteAverage > 0 ? s.VoteAverage : null, Blank(rating), s.PosterPath, s.BackdropPath, tvdbId, seasons, lastAired);
     }
 
     public async Task<IReadOnlyList<BrowseItem>> GetSuggestionsAsync(BrowseKind kind, int tmdbId, bool similar, CancellationToken ct)

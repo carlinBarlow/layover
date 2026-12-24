@@ -80,6 +80,19 @@ public static class ArrRules
         return false;
     }
 
+    /// <summary>
+    /// The root folder that directly holds a show folder ("F:\TV" for "F:\TV\Breaking Bad"), so Sonarr can be
+    /// pointed at that folder as it is. Null when none of them does.
+    /// </summary>
+    public static ArrRootFolder? RootFolderHolding(string showFolder, IReadOnlyList<ArrRootFolder> roots)
+    {
+        var parent = Path.GetDirectoryName(Trim(showFolder));
+        return parent is null ? null : roots.FirstOrDefault(r => SamePath(r.Path, parent));
+    }
+
+    /// <summary>The folder a show folder sits in, for "Add F:\TV as a root folder in Sonarr".</summary>
+    public static string? ParentFolder(string showFolder) => Path.GetDirectoryName(Trim(showFolder));
+
     /// <summary>True when a Radarr or Sonarr folder format writes the TMDB id ("{tmdb-{TmdbId}}").</summary>
     public static bool FolderFormatHasTmdbId(string? format) =>
         format is not null && format.Contains("{TmdbId}", StringComparison.OrdinalIgnoreCase);

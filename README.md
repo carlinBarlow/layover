@@ -21,7 +21,8 @@ Layover turns folders of downloaded video into a browsable poster library, in th
 - Subtitles and audio: External `.srt`, `.ass`, `.ssa`, `.vtt` and `.sub`/`.idx` files are found automatically. Preferred audio and subtitle languages are applied on their own, forced subtitles come on for foreign language scenes, and the tracks you pick are remembered for each title.
 - Missing drives: Titles on an unplugged drive are marked "Drive not connected" instead of being removed, and the library is rescanned when the drive returns. Watch history is never lost.
 - Tidy file names: Settings can suggest names that follow the naming guide for messy files, such as `Heat.1995.1080p.BluRay.mkv` to `Heat (1995)\Heat (1995).mkv`. You review every change and choose which to apply. Subtitles and extras named after a file are renamed with it, and watch history stays.
-- Browse and download (optional): If you run Radarr and Sonarr on the same PC, a Browse page lists trending, popular and top rated titles from TMDB, with search. One button asks Radarr or Sonarr for a movie or for the seasons of a show you pick, then shows Requested, Downloading 42% and finally In library. More seasons can be added later, and a request can be cancelled without deleting anything already in your library. Layover never downloads anything itself. See [Browse and download](#browse-and-download).
+- Browse and download (optional): If you run Radarr and Sonarr on the same PC, a Browse page lists trending, popular and top rated titles from TMDB, with search. One button asks Radarr or Sonarr for a movie or for the seasons of a show you pick, then shows Requested, Downloading 42% and finally In library. More seasons can be added later, from Browse or from a show's own page in your library, and a request can be cancelled without deleting anything already in your library. Layover never downloads anything itself. See [Browse and download](#browse-and-download).
+- Recommendations (optional): The top of Browse suggests movies and shows based on what you have watched and recently added, with rows like "Because you watched Inception". Hovering over a card says why it was picked, and Not interested hides a title for good. Can be turned off in Settings. See [Recommendations](#recommendations).
 - Read only by default: Layover never writes to your media folders unless you use Tidy file names. Radarr and Sonarr write their own downloads.
 
 ## Requirements
@@ -112,6 +113,28 @@ Browse needs the internet and a TMDB key, and its button greys out while you are
 - More seasons: once Sonarr has a show, its page lists the seasons Sonarr isn't getting yet. Tick the ones you want and press Download ticked seasons.
 - Cancel request: stops any download in progress, deletes its partial file, and takes the title back out of Radarr or Sonarr. For a show you already have episodes of, the show stays in Sonarr and only the seasons that haven't finished are stopped. Files already in your library are never deleted.
 
+### Recommendations
+
+With a few titles watched, the top of Browse shows Recommended movies and Recommended shows rows, then up to two rows such as "Because you watched Inception". A row only appears for the kind of title its app can download, so without Sonarr there are no show recommendations.
+
+- What counts: finished movies and shows you have watched episodes of count most, part watched titles count less, and titles added in the last 60 days that you haven't played count a little. Older activity counts for less over time. Until at least 3 titles qualify, there are no recommendation rows.
+- What is left out: anything already in your library, anything already in Radarr or Sonarr, titles you marked Not interested, and titles with fewer than 50 votes on TMDB.
+- Hovering over a card shows why it is there, for example "Because you watched Interstellar and Arrival".
+- Right click a recommended card and choose Not interested to hide it for good. Settings, Downloads has a Clear hidden titles button to bring them all back.
+
+TMDB's suggestions are saved for a day, so opening Browse again doesn't ask TMDB anything new.
+
+To get suggestions, Layover sends TMDB the ids of the titles it bases them on. Nothing else about your library leaves the PC. The Recommend titles based on what I watch switch in Settings, Downloads is on by default. Turning it off hides the rows and deletes the saved suggestions.
+
+### More seasons from your library
+
+A show in your library can get its missing seasons without going through Browse. While you are online with Sonarr set up, a Get more seasons chip appears next to the season chips on the show's page whenever TMDB lists seasons you don't have. Offline or without Sonarr, the page looks as usual.
+
+- Pressing it lists the missing seasons as tick boxes, for example "Season 3 (10 episodes)", or "Season 2 (4 of 10 episodes)" for a season you only have part of. For a show still airing, only episodes already out count, and seasons with nothing out yet aren't listed.
+- Download ticked seasons asks Sonarr for them. If Sonarr already has the show, it switches those seasons on and searches. If it doesn't, the show is added with its existing folder as its path, so Sonarr uses the episodes already there instead of making a second folder. Only the seasons you ticked are monitored.
+- For that to work, the show's folder must sit directly inside one of Sonarr's root folders. If it doesn't, Layover tells you which folder to add as a root folder in Sonarr and sends nothing.
+- While a season downloads, a dimmed chip such as "Season 3 · Downloading 42%" follows the season chips. It becomes a normal season once the episodes are scanned in. Stop downloading next to it stops the seasons that haven't finished and leaves everything already on disk.
+
 While something downloads, the top of the Browse page shows its progress and time left. When Radarr or Sonarr moves the file into your library, the folder watcher scans it in and Layover says so.
 
 API keys are stored only in `settings.json` on your PC, are never shown again after saving, and are never written to the log. They are only ever sent to the Radarr and Sonarr addresses you entered.
@@ -162,6 +185,7 @@ Everything Layover stores is in `%LOCALAPPDATA%\Layover`:
 | `settings.json` | Settings, including saved TMDB, Radarr and Sonarr keys |
 | `images\` | Downloaded artwork, including Browse posters |
 | `trickplay\` | Seek bar preview frames (can be deleted from Settings) |
+| `recommendations.json` | TMDB suggestions for Browse, kept for a day (deleted when recommendations are turned off) |
 | `logs\` | Daily log files |
 
 Settings has buttons to open the logs and data folders. Uninstalling keeps this folder by default, so a reinstall picks up where you left off. The uninstaller asks whether to delete it.

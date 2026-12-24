@@ -360,7 +360,7 @@ public class DownloadServiceTests
     public async Task Series_status_counts_episodes()
     {
         _arr.On("GET", ":8989/api/v3/series?tvdbId=81189", """[{"id":3,"statistics":{"episodeFileCount":4,"episodeCount":10}}]""");
-        _arr.On("GET", ":8989/api/v3/queue/details?seriesId=3", "[]");
+        _arr.On("GET", ":8989/api/v3/queue/details?seriesId=3&includeEpisode=true", "[]");
         var status = await _service.GetSeriesStatusAsync(81189);
         Assert.Equal(RequestState.Requested, status.State);
         Assert.Equal("4 of 10 episodes", status.Detail);
@@ -370,14 +370,14 @@ public class DownloadServiceTests
     public async Task Series_status_downloading_and_done()
     {
         _arr.On("GET", ":8989/api/v3/series?tvdbId=81189", """[{"id":3,"statistics":{"episodeFileCount":4,"episodeCount":10}}]""");
-        _arr.On("GET", ":8989/api/v3/queue/details?seriesId=3", """[{"size":100,"sizeleft":0},{"size":100,"sizeleft":100}]""");
+        _arr.On("GET", ":8989/api/v3/queue/details?seriesId=3&includeEpisode=true", """[{"size":100,"sizeleft":0},{"size":100,"sizeleft":100}]""");
         var downloading = await _service.GetSeriesStatusAsync(81189);
         Assert.Equal(RequestState.Downloading, downloading.State);
         Assert.Equal(0.5, downloading.Progress, 3);
         Assert.Equal("2 episodes in the queue", downloading.Detail);
 
         _arr.On("GET", ":8989/api/v3/series?tvdbId=81189", """[{"id":3,"statistics":{"episodeFileCount":10,"episodeCount":10}}]""");
-        _arr.On("GET", ":8989/api/v3/queue/details?seriesId=3", "[]");
+        _arr.On("GET", ":8989/api/v3/queue/details?seriesId=3&includeEpisode=true", "[]");
         Assert.Equal(RequestState.Downloaded, (await _service.GetSeriesStatusAsync(81189)).State);
     }
 
@@ -388,7 +388,7 @@ public class DownloadServiceTests
             [{"id":5,"statistics":{"episodeFileCount":10,"episodeCount":10},
               "seasons":[{"seasonNumber":2,"monitored":false},{"seasonNumber":1,"monitored":true},{"seasonNumber":0,"monitored":false}]}]
             """);
-        _arr.On("GET", ":8989/api/v3/queue/details?seriesId=5", "[]");
+        _arr.On("GET", ":8989/api/v3/queue/details?seriesId=5&includeEpisode=true", "[]");
 
         var first = await _service.GetSeriesStatusAsync(121361);
         var second = await _service.GetSeriesStatusAsync(121361);
@@ -454,6 +454,104 @@ public class DownloadServiceTests
         var outcome = await _service.AddSeasonsAsync(121361, [9]);
         Assert.Equal(AddResult.NotFound, outcome.Result);
         Assert.DoesNotContain(_arr.Requests, r => r.Method is "PUT" or "POST");
+    }
+
+    [Fact]
+    public async Task Series_status_gives_progress_per_season()
+    {
+        _arr.On("GET", ":8989/api/v3/series?tvdbId=121361", """
+            [{"id":5,"statistics":{"episodeFileCount":10,"episodeCount":30},
+              "seasons":[{"seasonNumber":1,"monitored":true},{"seasonNumber":3,"monitored":true},{"seasonNumber":4,"monitored":true}]}]
+            """);
+        // Newer Sonarr puts the season at the top level; older versions only inside the episode
+        _arr.On("GET", ":8989/api/v3/queue/details?seriesId=5&includeEpisode=true", """
+            [{"seasonNumber":3,"size":100,"sizeleft":20},{"seasonNumber":3,"size":100,"sizeleft":100},
+             {"episode":{"seasonNumber":4},"size":100,"sizeleft":50},{"size":100,"sizeleft":0}]
+            """);
+
+        var status = await _service.GetSeriesStatusAsync(121361);
+
+        Assert.Equal(RequestState.Downloading, status.State);
+        Assert.Equal(new Dictionary<int, double> { [3] = 0.4, [4] = 0.5 }, status.SeasonsDownloading!.ToDictionary());
+    }
+
+    // ------------------------------------------------------------------ more seasons for a library show
+
+    private const string GameOfThronesLookup = """
+        [{"title":"Game of Thrones","tvdbId":121361,
+          "seasons":[{"seasonNumber":0,"monitored":true},{"seasonNumber":1,"monitored":true},
+                     {"seasonNumber":2,"monitored":true},{"seasonNumber":3,"monitored":true}]}]
+        """;
+
+    [Fact]
+    public async Task Library_seasons_for_a_show_sonarr_has_switch_them_on()
+    {
+        _arr.On("GET", ":8989/api/v3/series?tvdbId=121361", GameOfThrones);
+        _arr.On("PUT", ":8989/api/v3/series/5", "{}");
+        _arr.On("POST", ":8989/api/v3/command", "{}");
+
+        var outcome = await _service.RequestLibrarySeasonsAsync(121361, @"F:\TV\Game of Thrones", [3]);
+
+        Assert.Equal("Requested season 3 of Game of Thrones.", outcome.Message);
+        Assert.Single(_arr.Requests, r => r.Method == "PUT");
+        Assert.Equal(3, (int)_arr.Requests.Single(r => r.Method == "POST").Json!["seasonNumber"]!);
+        Assert.DoesNotContain(_arr.Requests, r => r.Url.Contains("lookup", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Library_seasons_for_a_show_sonarr_lacks_add_it_at_its_own_folder()
+    {
+        _arr.On("GET", ":8989/api/v3/series?tvdbId=121361", "[]");
+        _arr.On("GET", ":8989/api/v3/series/lookup?term=tvdb:121361", GameOfThronesLookup);
+        _arr.On("GET", ":8989/api/v3/languageprofile", "", HttpStatusCode.NotFound);
+        _arr.On("POST", ":8989/api/v3/series", """{"id":9}""", HttpStatusCode.Created);
+
+        var outcome = await _service.RequestLibrarySeasonsAsync(121361, @"F:\TV\Game of Thrones\", [3, 2]);
+
+        Assert.True(outcome.Ok);
+        Assert.Equal("Requested 2 more seasons of Game of Thrones.", outcome.Message);
+        var body = _arr.Requests.Single(r => r.Method == "POST").Json!;
+        Assert.Equal(@"F:\TV\Game of Thrones", (string)body["path"]!);
+        Assert.Equal(@"F:\TV", (string)body["rootFolderPath"]!);
+        var monitored = body["seasons"]!.AsArray().ToDictionary(s => (int)s!["seasonNumber"]!, s => (bool)s!["monitored"]!);
+        Assert.Equal(new Dictionary<int, bool> { [0] = false, [1] = false, [2] = true, [3] = true }, monitored);   // season 1 is on disk
+        Assert.Equal(7, (int)body["qualityProfileId"]!);
+        Assert.True((bool)body["seasonFolder"]!);
+        Assert.True((bool)body["addOptions"]!["searchForMissingEpisodes"]!);
+        Assert.Null(body["addOptions"]!["monitor"]);
+        Assert.All(_arr.Requests, r => Assert.Equal(SonarrKey, r.ApiKey));
+    }
+
+    [Fact]
+    public async Task Library_seasons_outside_sonarrs_root_folders_ask_for_one_first()
+    {
+        _arr.On("GET", ":8989/api/v3/series?tvdbId=121361", "[]");
+        _arr.On("GET", ":8989/api/v3/series/lookup?term=tvdb:121361", GameOfThronesLookup);
+
+        var outcome = await _service.RequestLibrarySeasonsAsync(121361, @"F:\Media\TV Shows\Game of Thrones", [2]);
+
+        Assert.Equal(AddResult.Failed, outcome.Result);
+        Assert.StartsWith(@"Add F:\Media\TV Shows as a root folder in Sonarr first", outcome.Message);
+        Assert.DoesNotContain(_arr.Requests, r => r.Method is "PUT" or "POST");
+    }
+
+    [Fact]
+    public async Task Library_seasons_sonarr_does_not_list_add_nothing()
+    {
+        _arr.On("GET", ":8989/api/v3/series?tvdbId=121361", "[]");
+        _arr.On("GET", ":8989/api/v3/series/lookup?term=tvdb:121361", GameOfThronesLookup);
+        var outcome = await _service.RequestLibrarySeasonsAsync(121361, @"F:\TV\Game of Thrones", [9]);
+        Assert.Equal(AddResult.NotFound, outcome.Result);
+        Assert.DoesNotContain(_arr.Requests, r => r.Method == "POST");
+    }
+
+    [Fact]
+    public async Task Library_seasons_with_none_ticked_or_sonarr_not_set_up_send_nothing()
+    {
+        Assert.Equal(AddResult.Failed, (await _service.RequestLibrarySeasonsAsync(121361, @"F:\TV\Game of Thrones", [])).Result);
+        _settings.Current.SonarrApiKey = null;
+        Assert.Equal(AddResult.NotConfigured, (await _service.RequestLibrarySeasonsAsync(121361, @"F:\TV\Game of Thrones", [2])).Result);
+        Assert.Empty(_arr.Requests);
     }
 
     // ------------------------------------------------------------------ cancel

@@ -1,5 +1,7 @@
+using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Layover.App.Navigation;
 using Layover.App.Playback;
 using Layover.App.Services;
 using Layover.App.ViewModels.Items;
@@ -14,11 +16,29 @@ namespace Layover.App.ViewModels;
 public sealed record SeriesPageRequest(int SeriesId, int SeasonNumber);
 
 /// <summary>The show page: header like the movie page, season chips, and the selected season's episodes.</summary>
-public partial class SeriesDetailViewModel(ILibraryReader reader, IMetadataService metadata, IDialogService dialogs,
-                                           IPlaybackLauncher player, IPlaybackStateService playback,
-                                           LibraryActions actions, IExtrasService extras, ILogger<SeriesDetailViewModel> log)
-    : DetailPageViewModel(metadata, dialogs, extras, player, log)
+public partial class SeriesDetailViewModel : DetailPageViewModel
 {
+    private readonly ILibraryReader reader;
+    private readonly IPlaybackStateService playback;
+    private readonly LibraryActions actions;
+
+    public SeriesDetailViewModel(ILibraryReader reader, IMetadataService metadata, IDialogService dialogs,
+                                 IPlaybackLauncher player, IPlaybackStateService playback, LibraryActions actions,
+                                 IExtrasService extras, IDownloadService downloads, IBrowseService browse,
+                                 INavigationService navigation, ILogger<SeriesDetailViewModel> log)
+        : base(metadata, dialogs, extras, player, log)
+    {
+        this.reader = reader;
+        this.playback = playback;
+        this.actions = actions;
+        _downloads = downloads;
+        _browse = browse;
+        _navigation = navigation;
+        MoreSeasons = new SeasonRequestViewModel("Get more seasons", RequestSeasonsAsync);
+        _poll.Tick += async (_, _) => await RefreshSonarrAsync();
+        WeakEventManager<INavigationService, EventArgs>.AddHandler(navigation, nameof(INavigationService.Navigated), OnNavigated);
+    }
+
     /// <summary>For the episode rows' right click menu (Add to Flight Queue).</summary>
     public LibraryActions Actions => actions;
 
@@ -163,6 +183,7 @@ public partial class SeriesDetailViewModel(ILibraryReader reader, IMetadataServi
         Series = await reader.GetSeriesAsync(ItemId);
         IsGone = Series is null;
         SelectedSeason = Seasons.FirstOrDefault(s => s.SeasonNumber == keepSeason) ?? Seasons.FirstOrDefault();
+        _ = LoadMoreSeasonsAsync();
         if (Series is not null) await LoadExtrasAsync(LibraryItemKind.Series, available: !Series.IsUnavailable);
     }
 }

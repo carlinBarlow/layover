@@ -248,7 +248,7 @@ public sealed class LibraryReader(IDbContextFactory<LayoverDbContext> dbFactory)
 
         return new SeriesDetailInfo(s.Id, s.Title, s.Year, s.Overview, s.Genres, s.CommunityRating, s.ContentRating,
                                     s.PosterPath, s.BackdropPath, s.FolderPath, s.MetadataStatus, !s.LibraryFolder.IsAvailable, seasons,
-                                    s.IntroStartMs, s.IntroEndMs);
+                                    s.IntroStartMs, s.IntroEndMs, s.TmdbId);
     }
 
     // ------------------------------------------------------------------ player

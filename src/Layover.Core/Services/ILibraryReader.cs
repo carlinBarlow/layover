@@ -119,7 +119,7 @@ public record MovieDetailInfo(
 public record SeriesDetailInfo(
     int Id, string Title, int? Year, string? Overview, string? Genres, double? Rating, string? ContentRating,
     string? PosterPath, string? BackdropPath, string FolderPath, MetadataStatus Status, bool IsUnavailable,
-    IReadOnlyList<SeasonInfo> Seasons, long? IntroStartMs = null, long? IntroEndMs = null);
+    IReadOnlyList<SeasonInfo> Seasons, long? IntroStartMs = null, long? IntroEndMs = null, int? TmdbId = null);
 
 /// <param name="Name">"Season 1", "Specials" for season 0, or TMDB's name.</param>
 public record SeasonInfo(int Id, int SeasonNumber, string Name, string? PosterPath, IReadOnlyList<EpisodeInfo> Episodes);

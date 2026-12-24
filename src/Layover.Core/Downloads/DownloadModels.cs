@@ -58,16 +58,26 @@ public record CancelOutcome(bool Cancelled, int DownloadsStopped, IReadOnlyList<
 /// <param name="Progress">0 to 1, for <see cref="RequestState.Downloading"/>.</param>
 /// <param name="Detail">Extra words for the user ("4 of 10 episodes", "Waiting for a release").</param>
 /// <param name="MonitoredSeasons">For a show Sonarr has: the season numbers it is set to download, in order.</param>
-public record DownloadStatus(RequestState State, double Progress = 0, string? Detail = null, IReadOnlyList<int>? MonitoredSeasons = null)
+/// <param name="SeasonsDownloading">For a show: season number to download progress (0 to 1), for seasons with episodes in the queue.</param>
+public record DownloadStatus(RequestState State, double Progress = 0, string? Detail = null, IReadOnlyList<int>? MonitoredSeasons = null,
+                             IReadOnlyDictionary<int, double>? SeasonsDownloading = null)
 {
     public static readonly DownloadStatus None = new(RequestState.NotRequested);
 
     // By value, seasons included, so the same answer twice doesn't count as a change
     public virtual bool Equals(DownloadStatus? other) =>
         other is not null && State == other.State && Progress.Equals(other.Progress) && Detail == other.Detail
-        && (MonitoredSeasons ?? []).SequenceEqual(other.MonitoredSeasons ?? []);
+        && (MonitoredSeasons ?? []).SequenceEqual(other.MonitoredSeasons ?? [])
+        && SameSeasons(SeasonsDownloading, other.SeasonsDownloading);
 
-    public override int GetHashCode() => HashCode.Combine(State, Progress, Detail, MonitoredSeasons?.Count ?? 0);
+    public override int GetHashCode() => HashCode.Combine(State, Progress, Detail, MonitoredSeasons?.Count ?? 0, SeasonsDownloading?.Count ?? 0);
+
+    private static bool SameSeasons(IReadOnlyDictionary<int, double>? a, IReadOnlyDictionary<int, double>? b)
+    {
+        a ??= new Dictionary<int, double>();
+        b ??= new Dictionary<int, double>();
+        return a.Count == b.Count && a.All(kv => b.TryGetValue(kv.Key, out var v) && v.Equals(kv.Value));
+    }
 }
 
 /// <summary>One movie or episode in the download queue.</summary>
