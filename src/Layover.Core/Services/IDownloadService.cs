@@ -85,6 +85,14 @@ public interface IDownloadService
     Task<CancelOutcome> CancelSeriesAsync(int tvdbId, CancellationToken ct = default);
 
     /// <summary>
+    /// After Delete from library: takes the movie (Radarr) or show (Sonarr) out of the app, stopping anything
+    /// still downloading for it, so it isn't downloaded again. Found by its folder, or else its TMDB id.
+    /// Radarr and Sonarr are never asked to delete files. False when the app isn't set up or doesn't have it.
+    /// </summary>
+    /// <param name="folder">The movie's or show's folder in the library.</param>
+    Task<bool> ForgetAsync(ArrApp app, int? tmdbId, string folder, CancellationToken ct = default);
+
+    /// <summary>
     /// TMDB ids of every movie in Radarr and every show in Sonarr, so recommendations can leave out what is
     /// already requested. An app that isn't set up gives an empty set. Sonarr versions that don't give a show's
     /// TMDB id leave it out.

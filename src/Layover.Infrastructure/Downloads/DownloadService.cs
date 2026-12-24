@@ -614,6 +614,31 @@ public sealed class DownloadService(ISettingsService settings, ILibraryFolderSer
 
     // ------------------------------------------------------------------ requested
 
+    // ------------------------------------------------------------------ forget (after Delete from library)
+
+    public async Task<bool> ForgetAsync(ArrApp app, int? tmdbId, string folder, CancellationToken ct = default)
+    {
+        if (!IsConfigured(app)) return false;
+        var client = Client(app);
+        var movies = app == ArrApp.Radarr;
+        var all = (await client.GetAsync(movies ? "movie" : "series", ct) as JsonArray ?? []).OfType<JsonObject>().ToList();
+
+        // The folder is the surer match (two versions of a title can share a TMDB id); the id covers a movie
+        // that sat loose in the library, where Radarr's folder for it doesn't exist
+        var wanted = Path.TrimEndingDirectorySeparator(folder);
+        var item = all.FirstOrDefault(x => Text(x, "path") is { } p
+                                           && string.Equals(Path.TrimEndingDirectorySeparator(p), wanted, StringComparison.OrdinalIgnoreCase))
+                   ?? (tmdbId is { } t ? all.FirstOrDefault(x => Int(x, "tmdbId") == t) : null);
+        if (item is null || Int(item, "id") is not { } id) return false;
+
+        var stopped = await StopDownloadsAsync(client, $"queue/details?{(movies ? "movieId" : "seriesId")}={id}", ct);
+        await client.DeleteAsync(movies ? $"movie/{id}?deleteFiles=false&addImportExclusion=false"
+                                        : $"series/{id}?deleteFiles=false&addImportListExclusion=false", ct);
+        log.LogInformation("Removed {Kind} {Id} from {App} after it was deleted from the library ({Stopped} download(s) stopped)",
+                           movies ? "movie" : "show", id, ArrRules.Name(app), stopped);
+        return true;
+    }
+
     public async Task<RequestedIds> GetRequestedIdsAsync(CancellationToken ct = default)
     {
         var movies = IsConfigured(ArrApp.Radarr) ? await TmdbIdsAsync(ArrApp.Radarr, "movie", ct) : [];

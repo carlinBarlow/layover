@@ -66,6 +66,10 @@ public partial class SeriesDetailViewModel : DetailPageViewModel
     private Task EditCollections() =>
         Series is { } s ? actions.EditCollectionsAsync(LibraryItemKind.Series, s.Id, s.Title) : Task.CompletedTask;
 
+    [RelayCommand]
+    private Task DeleteFromLibrary() =>
+        Series is { } s ? actions.DeleteFromLibraryAsync(LibraryItemKind.Series, s.Id, leavePage: true) : Task.CompletedTask;
+
     /// <summary>Plays the episode, resuming where it was left off.</summary>
     [RelayCommand]
     private Task PlayEpisode(EpisodeItemViewModel? episode) =>

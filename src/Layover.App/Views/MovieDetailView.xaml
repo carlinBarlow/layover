@@ -87,6 +87,8 @@
                                         <MenuItem Header="Fix match…" Icon="&#xE721;" Command="{Binding FixMatchCommand}"/>
                                         <MenuItem Header="Refresh details" Icon="&#xE72C;" Command="{Binding RefreshMetadataCommand}"/>
                                         <MenuItem Header="Show in folder" Icon="&#xE838;" Command="{Binding ShowInFolderCommand}"/>
+                                        <Separator/>
+                                        <MenuItem Header="Delete from library…" Icon="&#xE74D;" Command="{Binding DeleteFromLibraryCommand}"/>
                                     </ContextMenu>
                                 </Button.ContextMenu>
                             </Button>

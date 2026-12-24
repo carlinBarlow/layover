@@ -179,6 +179,10 @@
                               Command="{Binding PlacementTarget.Tag.RemoveItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                               CommandParameter="{Binding}"
                               Visibility="{Binding PlacementTarget.Tag.CanRemoveItems, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"/>
+                    <Separator/>
+                    <MenuItem Header="Delete from library…" Icon="&#xE74D;"
+                              Command="{Binding PlacementTarget.Tag.Actions.DeleteFromLibraryCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding}"/>
                 </ContextMenu>
             </Button.ContextMenu>
             <StackPanel>

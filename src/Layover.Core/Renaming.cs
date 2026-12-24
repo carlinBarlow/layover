@@ -128,20 +128,29 @@ public static partial class Renaming
     private static List<FileMove> Companions(string videoPath, IReadOnlyList<string> filesInFolder, string newDir, string newStem)
     {
         var oldStem = Path.GetFileNameWithoutExtension(videoPath);
-        var moves = new List<FileMove>();
+        return CompanionFiles(videoPath, filesInFolder)
+            .Select(file => new FileMove(file, Path.Combine(newDir, newStem + Path.GetFileName(file)[oldStem.Length..])))
+            .ToList();
+    }
+
+    /// <summary>The files in <paramref name="filesInFolder"/> that belong to a video by name: subtitles
+    /// ("Name.en.srt") and suffixed extras ("Name-trailer.mkv"). Each starts with the video's name.</summary>
+    public static IReadOnlyList<string> CompanionFiles(string videoPath, IReadOnlyList<string> filesInFolder)
+    {
+        var stem = Path.GetFileNameWithoutExtension(videoPath);
+        var found = new List<string>();
         foreach (var file in filesInFolder)
         {
             if (SamePath(file, videoPath)) continue;
             var fileName = Path.GetFileName(file);
             var isSubtitle = SubtitleFinder.Extensions.Contains(Path.GetExtension(file))
-                && (Path.GetFileNameWithoutExtension(file).Equals(oldStem, StringComparison.OrdinalIgnoreCase)
-                    || fileName.StartsWith(oldStem + ".", StringComparison.OrdinalIgnoreCase));
+                && (Path.GetFileNameWithoutExtension(file).Equals(stem, StringComparison.OrdinalIgnoreCase)
+                    || fileName.StartsWith(stem + ".", StringComparison.OrdinalIgnoreCase));
             var isExtra = Extras.FromSuffix(Path.GetFileNameWithoutExtension(file)) is { } tagged
-                && tagged.Stem.Trim().Equals(oldStem, StringComparison.OrdinalIgnoreCase);
-            if (!isSubtitle && !isExtra) continue;
-            moves.Add(new FileMove(file, Path.Combine(newDir, newStem + fileName[oldStem.Length..])));
+                && tagged.Stem.Trim().Equals(stem, StringComparison.OrdinalIgnoreCase);
+            if (isSubtitle || isExtra) found.Add(file);
         }
-        return moves;
+        return found;
     }
 
     private static bool SamePath(string a, string b) =>

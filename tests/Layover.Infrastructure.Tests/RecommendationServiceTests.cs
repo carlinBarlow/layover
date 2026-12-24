@@ -337,10 +337,21 @@ public sealed class RecommendationServiceTests : IAsyncLifetime
         public Task<BrowseDetails?> GetShowDetailsAsync(int tmdbId, CancellationToken ct) => throw new NotSupportedException();
     }
 
-    private sealed class FakeDownloads : IDownloadService
+    /// <summary>Also used by the delete tests, which set <see cref="Forget"/>.</summary>
+    internal sealed class FakeDownloads : IDownloadService
     {
         public RequestedIds Requested { get; set; } = RequestedIds.None;
         public bool Fail { get; set; }
+
+        /// <summary>What ForgetAsync does; null throws as if Radarr or Sonarr weren't running.</summary>
+        public Func<ArrApp, int?, string, bool>? Forget { get; set; } = (_, _, _) => false;
+        public List<(ArrApp App, int? TmdbId, string Folder)> Forgotten { get; } = [];
+
+        public Task<bool> ForgetAsync(ArrApp app, int? tmdbId, string folder, CancellationToken ct = default)
+        {
+            Forgotten.Add((app, tmdbId, folder));
+            return Forget is { } f ? Task.FromResult(f(app, tmdbId, folder)) : throw new ArrException("Sonarr isn't running.");
+        }
 
         public Task<RequestedIds> GetRequestedIdsAsync(CancellationToken ct = default) =>
             Fail ? throw new ArrException("Radarr isn't running.") : Task.FromResult(Requested);

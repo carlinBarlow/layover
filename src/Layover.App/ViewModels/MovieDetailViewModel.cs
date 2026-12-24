@@ -29,6 +29,10 @@ public partial class MovieDetailViewModel(ILibraryReader reader, IMetadataServic
     private Task EditCollections() =>
         Movie is { } m ? actions.EditCollectionsAsync(LibraryItemKind.Movie, m.Id, m.Title) : Task.CompletedTask;
 
+    [RelayCommand]
+    private Task DeleteFromLibrary() =>
+        Movie is { } m ? actions.DeleteFromLibraryAsync(LibraryItemKind.Movie, m.Id, leavePage: true) : Task.CompletedTask;
+
     /// <summary>Null until loaded. Every display property below derives from it.</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(PlayCommand), nameof(StartOverCommand))]

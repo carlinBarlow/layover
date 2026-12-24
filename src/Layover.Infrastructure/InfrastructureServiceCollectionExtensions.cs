@@ -53,6 +53,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<ICollectionService, CollectionService>();
         services.AddSingleton<IExtrasService, ExtrasService>();
         services.AddSingleton<IRenameService, RenameService>();
+        services.AddSingleton<ILibraryDeleteService, LibraryDeleteService>();   // IRecycleBin comes from the app (Windows only)
 
         // Radarr and Sonarr on this PC. Short timeout: they are local, so a slow answer means they are not running.
         // No HttpClient logging, so request details never reach the log (the API key is a header, but be sure).

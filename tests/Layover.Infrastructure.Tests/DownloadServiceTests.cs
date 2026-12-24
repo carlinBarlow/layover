@@ -594,6 +594,47 @@ public class DownloadServiceTests
         Assert.Contains(_arr.Requests, r => r.Method == "DELETE" && r.Url.EndsWith("series/3?deleteFiles=false&addImportListExclusion=false"));
     }
 
+    // ------------------------------------------------------------------ forget (after Delete from library)
+
+    [Fact]
+    public async Task Forget_finds_a_show_by_its_folder_and_removes_it_without_files()
+    {
+        // Two entries share a TMDB id; the folder decides
+        _arr.On("GET", ":8989/api/v3/series", """
+            [{"id":3,"tmdbId":209867,"path":"D:\\TV\\Frieren (2023) [old]"},
+             {"id":4,"tmdbId":209867,"path":"d:\\tv\\frieren (2023)\\"}]
+            """);
+        _arr.On("GET", ":8989/api/v3/queue/details?seriesId=4", """[{"id":7}]""");
+        _arr.On("DELETE", ":8989/api/v3/queue/7?removeFromClient=true&blocklist=false", "");
+        _arr.On("DELETE", ":8989/api/v3/series/4?deleteFiles=false&addImportListExclusion=false", "");
+
+        Assert.True(await _service.ForgetAsync(ArrApp.Sonarr, 209867, @"D:\TV\Frieren (2023)"));
+
+        var deletes = _arr.Requests.Where(r => r.Method == "DELETE").Select(r => r.Url[(r.Url.IndexOf("/api/v3/") + 8)..]).ToList();
+        Assert.Equal(["queue/7?removeFromClient=true&blocklist=false", "series/4?deleteFiles=false&addImportListExclusion=false"], deletes);
+        Assert.All(_arr.Requests, r => Assert.Equal(SonarrKey, r.ApiKey));
+    }
+
+    [Fact]
+    public async Task Forget_falls_back_to_the_tmdb_id_for_a_loose_movie()
+    {
+        _arr.On("GET", ":7878/api/v3/movie", """[{"id":5,"tmdbId":27205,"path":"D:\\Movies\\Inception (2010)"},{"id":6,"tmdbId":949,"path":"D:\\Movies\\Heat (1995)"}]""");
+        _arr.On("GET", ":7878/api/v3/queue/details?movieId=6", "[]");
+        _arr.On("DELETE", ":7878/api/v3/movie/6?deleteFiles=false&addImportExclusion=false", "");
+
+        Assert.True(await _service.ForgetAsync(ArrApp.Radarr, 949, @"D:\Movies"));
+        Assert.Single(_arr.Requests, r => r.Method == "DELETE");
+    }
+
+    [Fact]
+    public async Task Forget_a_title_the_app_does_not_have_changes_nothing()
+    {
+        _arr.On("GET", ":7878/api/v3/movie", """[{"id":5,"tmdbId":27205,"path":"D:\\Movies\\Inception (2010)"}]""");
+
+        Assert.False(await _service.ForgetAsync(ArrApp.Radarr, 949, @"D:\Movies\Heat (1995)"));
+        Assert.DoesNotContain(_arr.Requests, r => r.Method == "DELETE");
+    }
+
     [Fact]
     public async Task Cancel_partly_downloaded_series_keeps_it_and_stops_only_unfinished_seasons()
     {
